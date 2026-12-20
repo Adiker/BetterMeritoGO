@@ -13,6 +13,16 @@ const first=normalizeLesson({id:'1',start,end:start+1800000,name:'Język, polski
 const current=items=>({from,until,items,updated:Date.now()});
 const initial=current([first]);
 assert.equal(diffPlan(initial,initial).changes.length,0);
+// BM-01: simultaneous classes can arrive in a different order.
+const parallel={...first,id:'2',room:'B'};
+const both=current([first,parallel]);
+assert.equal(diffPlan(both,current([parallel,first])).changes.length,0);
+const reordered=diffPlan(both,current([{...parallel,room:'C'},first]));
+assert.equal(reordered.changes.length,1);
+assert.equal(reordered.changes[0].text,'Sala B → C');
+const replacement={...first,id:'3'};
+assert.equal(diffPlan(both,current([replacement,first])).changes[0].text,'Sala B → A');
+assert.equal(diffPlan(initial,current([replacement])).changes.length,0);
 const changed={...first,start:start+3600000,end:start+5400000,teacher:'Anna',room:'B',online:true};
 const diff=diffPlan(initial,current([changed]));
 assert.equal(diff.changes.length,1);

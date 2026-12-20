@@ -428,6 +428,63 @@ function tab(userId,extra={},storage={}) {
   await centerTab(history);
   checkCount(0);
   t.w.close();
+  // BM-02: keep the grade baseline across a transient omission and reload.
+  const getGrades=modules.grades.getGrades;
+  await centerTab({},31);
+  modules.grades.getGrades=()=>[];
+  await syncCenter();
+  checkCount(0);
+  const pending=saveCenter();
+  t.w.close();
+  modules.grades.getGrades=getGrades;
+  await centerTab(pending,31);
+  checkCount(0);
+  modules.grades.getGrades=()=>[];
+  await syncCenter();
+  modules.grades.getGrades=()=>{throw Error('offline');};
+  await syncCenter();
+  checkCount(0);
+  modules.grades.getGrades=()=>[];
+  await syncCenter();
+  checkCount(1);
+  assert.match(find('#mg-feed').textContent,/Brak przedmiotu w dwóch odczytach/);
+  await syncCenter();
+  checkCount(1);
+  modules.grades.getGrades=getGrades;
+  await syncCenter();
+  checkCount(2);
+  assert.match(find('#mg-feed').textContent,/Nowa ocena/);
+  t.w.close();
+
+  // A changed value after a single omission is still an update.
+  marks=['Bardzo dobra'];
+  await centerTab(pending,31);
+  checkCount(1);
+  assert.match(find('#mg-feed').textContent,/Zmiana ocen/);
+  marks=[];
+  await syncCenter();
+  checkCount(2);
+  assert.match(find('#mg-feed').textContent,/Usunięto ocenę/);
+  t.w.close();
+  marks=['Dobra'];
+
+  // BM-03: mail may be unavailable while other API clients are ready.
+  delete modules.messages;
+  modules.contact={getContacts:()=>[{title:'Sekretariat'}]};
+  modules.officeHours={getLecturersList:()=>({data:[{fullName:'Jan Testowy',userId:'abc'}]})};
+  await centerTab({},32);
+  assert.match(t.search('Sekretariat'),/Sekretariat/);
+  assert.match(t.search('Testowy'),/Jan Testowy/);
+  assert.match(t.search('Dobra'),/Testowy kurs/);
+  assert.match(find('#mg-mail').textContent,/błąd odczytu/);
+  const client=t.doc.querySelector('#__nuxt').__vue_app__.config.globalProperties.$nuxt.$api;
+  client.messages={getInboxMessages:()=>page([fresh]),getInboxArchives:()=>page([])};
+  await syncCenter();
+  assert.match(t.search('Prywatna'),/Test prywatny/);
+  assert.doesNotMatch(find('#mg-mail').textContent,/błąd odczytu/);
+  checkCount(0);
+  t.w.close();
+  console.log('OK: independent private modules, mail recovery, missing grade confirmation');
   console.log('OK: collapse results, filter retention, sorting, Enter, query change, empty results');
   console.log('OK: dashboard, saved order, visibility, width, notification permission, background sync, privacy, click, mute');
   console.log('OK: notifications, baseline, archive move, retry, grades, preview, filters, persistence, isolation, opt-out');

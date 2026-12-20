@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         BetterMeritoGO
-// @version      2.0.1
+// @version      2.0.2
 // @match        https://meritogo.pl/*
 // @grant        none
 // @run-at       document-idle
@@ -615,7 +615,8 @@ document.head.append(style);
   }
   async function readFolder(s,kind) {
     const [,method] = folders[kind];
-    const api = globals().$api.messages;
+    const api = globals()?.$api?.messages;
+    if (typeof api?.[method] !== 'function') throw Error('mail unavailable');
     const rows = new Map();
     const ctrl = new AbortController();
     s.controller = ctrl;
@@ -706,7 +707,7 @@ document.head.append(style);
     mailbox.hidden = false;
   }
   async function privateSync(s,force=false,alertsOnly=false) {
-    if (s.busy || !globals()?.$api?.messages || s.paused || session!==s) return;
+    if (s.busy || !globals()?.$api || s.paused || session!==s) return;
     s.busy = true;
     const generation = s.generation;
     s.errors ??= new Set();
@@ -1582,9 +1583,10 @@ document.head.append(style);
     const remaining=new Set(prior);
     const inRange=(item,range)=>item.start>=range.from && item.start<range.until;
     const unique=(list,test)=>{const found=list.filter(test);return found.length===1?found[0]:null;};
-    const unmatched=[];
+    const unmatched=new Set(now.items);
     function pair(before,after) {
       remaining.delete(before);
+      unmatched.delete(after);
       const fields=[];
       if (before.start!==after.start || before.end!==after.end || before.allDay!==after.allDay)
         fields.push(when(before)+' → '+when(after));
@@ -1597,15 +1599,21 @@ document.head.append(style);
       if (before.status!==after.status) fields.push(statusLabel(after)||after.status||'Przywrócono termin');
       if (fields.length) changes.push({title:after.name,when:when(after),text:fields.join(' · ')});
     }
-    for (const item of now.items) {
-      const prev=[...remaining].find(p=>p.start===item.start && (item.id && p.id===item.id || p.name===item.name && p.form===item.form));
+    // Reserve ID matches before a renamed ID can claim a parallel class.
+    for (const item of unmatched) {
+      if (!item.id) continue;
+      const prev=unique([...remaining],p=>p.start===item.start && p.id===item.id);
       if (prev) pair(prev,item);
-      else unmatched.push(item);
     }
     for (const item of unmatched) {
       const same=p=>p.id && p.id===item.id;
       const prev=unique(prior,same);
       if (prev && remaining.has(prev) && unique(now.items,same)) pair(prev,item);
+    }
+    for (const item of unmatched) {
+      const same=p=>p.start===item.start && p.name===item.name && p.form===item.form;
+      const prev=unique([...remaining],same);
+      if (prev && unique([...unmatched],same)) pair(prev,item);
       else if (inRange(item,old)) changes.push({title:item.name,when:when(item),text:'Nowy wpis · '+details(item)});
     }
     for (const prev of remaining) {
@@ -1924,13 +1932,21 @@ document.head.append(style);
       log.mail={at,ids:[...ids]};
     } else {
       const marks={};
+      const missing={...previous?.marks};
+      const pending={...previous?.missing};
       for (const row of sets.get('grades')) {
-        const before=previous?.marks?.[row.pin];
+        const before=missing[row.pin] ?? pending[row.pin];
+        delete missing[row.pin];
+        delete pending[row.pin];
         if (row.gradeHash) marks[row.pin]=row.gradeHash;
         if (previous && before!==row.gradeHash)
           added.push({kind,at,pin:row.pin,label:!before?'Nowa ocena':row.gradeHash?'Zmiana ocen':'Usunięto ocenę'});
       }
-      log.grades={at,marks};
+      // An omitted subject needs two successful reads. An explicit empty grade list does not.
+      for (const pin of Object.keys(pending)) {
+        added.push({kind,at,pin,label:'Brak przedmiotu w dwóch odczytach'});
+      }
+      log.grades={at,marks,missing};
     }
     log.events=added.concat(log.events).filter(e=>e.at>at-30*dayMs).slice(0,100);
     saveLog();

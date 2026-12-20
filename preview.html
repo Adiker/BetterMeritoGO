@@ -1,0 +1,28 @@
+<!doctype html><html lang="pl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BetterMeritoGO • Podgląd na przykładowych danych</title>
+<style>
+*{box-sizing:border-box}body{margin:3vw auto;padding:0 3vw;max-width:1550px;background:#eff4fa;color:#122c50;font:16px/1.5 system-ui}
+h1{font-size:clamp(24px,4vw,36px);margin:0}small{color:#496485}
+.vue-grid-layout{display:flex;flex-wrap:wrap;gap:12px}.vue-grid-item{width:45%}
+.dashboard-widget__container{background:white;height:100%;display:flex;flex-direction:column}
+h2{margin:0;padding:0 20px}.v-card{border-top:4px solid #1663c3}
+.v-list-item{padding:18px 20px}p{margin:4px 0;color:#435d7c}
+</style>
+<link rel="stylesheet" href="extension/layout.css">
+<main><small>MeritoGO / Podgląd lokalny na przykładowych danych</small><h1>Pulpit</h1>
+<div class="grid__container"><div class="vue-grid-layout"></div></div></main>
+<script>
+for(const [title,...rows] of [
+ ['mLegitymacja',['Status dokumentu','W przygotowaniu']],
+ ['Powiadomienia',['Ankieta','Podziel się opinią o aplikacji.']],
+ ['Plan zajęć',['08:00 – 09:30','Bazy danych · sala 204'],['09:45 – 11:15','Sieci komputerowe · sala 108'],['11:30 – 13:00','Programowanie · laboratorium']],
+ ['Wiadomości',['Dziekanat','Zmiana godzin otwarcia w przerwie świątecznej.'],['Biuro Karier','Nowe oferty praktyk i staży.']],
+ ['Ważne terminy',['12 stycznia','Zapisy na zajęcia'],['24 stycznia','Początek sesji egzaminacyjnej']],
+ ['Oceny',['Programowanie','4,5']],['Realizacja programu',['Punkty ECTS','30 / 60']],['Praktyki',['Dokumenty','Dziennik praktyk']],['Baza wiedzy',['Biblioteka','Katalog biblioteczny']]
+]){
+ const tile=document.createElement('div')
+ tile.className='vue-grid-item dashboard__tile--closed'
+ tile.innerHTML='<div class="dashboard-widget__container"><div class="v-card"><h2>'+title+'</h2></div><div class="tw-overflow-hidden">'+rows.map(([name,desc])=>'<div class="v-list-item"><b>'+name+'</b><p>'+desc+'</p></div>').join('')+'</div></div>'
+ document.querySelector('.vue-grid-layout').append(tile)
+}
+</script><script src="extension/dashboard.js"></script></html>

@@ -1,0 +1,2133 @@
+(() => {
+  'use strict';
+  if (window !== top || document.querySelector('#mg-tools')) return;
+  const site = location.hostname === 'meritogo.pl';
+  const fold = text => text.toLowerCase().normalize('NFD')
+    .replace(/\p{M}/gu, '').replaceAll('ł', 'l');
+  const clean = text => (text || '').replace(/\s+/g,' ').trim();
+  const make = (tag, text = '') => {
+    const node = document.createElement(tag);
+    node.textContent = text;
+    if (tag === 'button') node.type = 'button';
+    return node;
+  };
+  const bar = make('div');
+  bar.id = 'mg-tools';
+  bar.setAttribute('role','search');
+  const brand = make('strong','BetterMeritoGO');
+  brand.id = 'mg-brand';
+  bar.append(brand);
+  bar.setAttribute('aria-label','BetterMeritoGO');
+  const field = make('input');
+  field.type = 'search';
+  field.placeholder = 'Szukaj w MeritoGO…  (Alt + K)';
+  field.setAttribute('aria-label','Szukaj w MeritoGO');
+  const scan = make('button','Przeszukaj podstrony');
+  const toggle = make('button');
+  const status = make('output');
+  const resultHeader=make('div'), foldResults=make('button');
+  resultHeader.id='mg-result-header';
+  foldResults.id='mg-collapse';
+  resultHeader.append(status,foldResults);
+  const results = make('div');
+  results.id = 'mg-results';
+  field.setAttribute('aria-controls',results.id);
+  foldResults.setAttribute('aria-controls',results.id);
+  let collapsed=false;
+  function paintResults() {
+    const expanded=matches.length>0 && !collapsed;
+    results.hidden=!expanded;
+    foldResults.hidden=!matches.length;
+    foldResults.setAttribute('aria-expanded',String(expanded));
+    const label=collapsed?'Rozwiń wyniki':'Zwiń wyniki';
+    if (foldResults.textContent!==label) foldResults.textContent=label;
+  }
+  foldResults.onclick=()=>{
+    collapsed=!collapsed;
+    prefs.foldResults=collapsed;
+    savePrefs();
+    paintResults();
+  };
+  const queryBox=make('div'), clearQuery=make('button','×');
+  queryBox.id='mg-query';
+  clearQuery.title='Wyczyść frazę';
+  clearQuery.setAttribute('aria-label',clearQuery.title);
+  clearQuery.onclick=()=>{field.value='';show();field.focus();};
+  queryBox.append(field,clearQuery);
+  bar.append(queryBox, scan, toggle, resultHeader, results);
+
+  // Private modules are tab-local and never passed to the IndexedDB writer.
+  const folders = {
+    inbox: ['Odebrane','getInboxMessages','/messages/inbox'],
+    archive: ['Archiwum','getInboxArchives','/messages/inbox/archive']
+  };
+  const sets = new Map();
+  const scope = make('select');
+  scope.id = 'mg-scope';
+  scope.setAttribute('aria-label','Zakres wyszukiwania');
+  for (const [value,label] of Object.entries({
+    all:'Całe MeritoGO',favorites:'Ulubione',mail:'Wszystkie wiadomości',inbox:'Odebrane',archive:'Archiwum',
+    schedule:'Plan zajęć',people:'Wykładowcy',contacts:'Kontakty',grades:'Oceny i przedmioty'
+  })) {
+    const option = make('option',label);
+    option.value = value;
+    scope.append(option);
+  }
+  scope.hidden = !site;
+  bar.insertBefore(scope,scan);
+  const mailbox = make('output');
+  mailbox.id = 'mg-mail';
+  mailbox.hidden = true;
+  bar.insertBefore(mailbox,results);
+  scope.onchange = () => {
+    collapsed=false;
+    prefs.last=scope.value;
+    sort.value=prefs.sorts[scope.value] || 'rank';
+    savePrefs();
+    revision++;
+    limit = prefs.page;
+    results.scrollTop = 0;
+    show();
+    field.focus();
+  };
+  function* searchable() {
+    const filter = scope.value;
+    if (filter === 'favorites') { yield* pinnedItems(); return; }
+    if (filter === 'all') { yield* index.values(); yield* customLinks(); }
+    for (const [kind,rows] of sets) {
+      if (filter === 'all' || filter === kind || (filter === 'mail' && folders[kind])) yield* rows;
+    }
+  }
+  const plain = document.createElement('template');
+  function plainText(value) {
+    if (typeof value !== 'string') return '';
+    plain.innerHTML = value;
+    for (const el of plain.content.querySelectorAll('script,style,iframe')) el.remove();
+    for (const el of plain.content.querySelectorAll('p,br,div,li,td')) el.after('\n');
+    return plain.content.textContent.replace(/[^\S\n]+/g,' ').replace(/\n{3,}/g,'\n\n').trim();
+  }
+  function record(path,title,body,meta='') {
+    title = clean(title);
+    body = clean(body);
+    return {path,title,body,meta,key:fold(title),text:fold(body+' '+meta)};
+  }
+  function isoDay(date) {
+    return [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');
+  }
+  function message(kind,m) {
+    const [label,,url] = folders[kind];
+    const date = String(m.sentAt||'').slice(0,10);
+    const sender = clean(m.remoteSenderName || m.sender || '');
+    const important = m.urgent===true || m.urgent===1 || m.urgent==='1';
+    const meta = [label,sender,date.split('-').reverse().join('.'),important?'Pilne':''].filter(Boolean).join(' · ');
+    const content = plainText(m.content);
+    const row = record(url+'?message-id='+encodeURIComponent(m.id),m.title || '(bez tematu)',content,meta);
+    row.preview = content;
+    row.read = m.read===true || m.read===1 || m.read==='1';
+    row.urgent = important;
+    row.day = date;
+    row.sender = sender;
+    row.pin='message:'+m.id;
+    row.meta = meta+' · '+(row.read?'Przeczytana':'Nieprzeczytana');
+    row.text += ' '+date;
+    row.time = Date.parse(m.sentAt) || 0;
+    return row;
+  }
+  async function limited(promise,controller) {
+    let timer;
+    try {
+      return await Promise.race([promise,new Promise((_,reject)=>{
+        timer = setTimeout(()=>{controller?.abort();reject(Error('timeout'));},15000);
+      })]);
+    } finally { clearTimeout(timer); }
+  }
+  async function readFolder(s,kind) {
+    const [,method] = folders[kind];
+    const api = globals().$api.messages;
+    const rows = new Map();
+    const ctrl = new AbortController();
+    s.controller = ctrl;
+    let total;
+    for (let page=1; ; page++) {
+      if (session !== s || s.paused || ctrl.signal.aborted) throw Error('cancelled');
+      const {data,meta} = await limited(api[method]({}, {page,itemsPerPage:50},ctrl),ctrl);
+      const n = Number(meta?.serverItemsLength);
+      if (!Array.isArray(data) || !Number.isSafeInteger(n) || n<0 ||
+          Number(meta.options.page)!==page || (total!==undefined && n!==total)) throw Error('pagination');
+      total = n;
+      const before = rows.size;
+      for (const m of data) {
+        if (!m.id || rows.has(m.id)) throw Error('duplicate or missing ID');
+        rows.set(m.id,message(kind,m));
+      }
+      if (rows.size===total) return [...rows.values()].sort((a,b)=>b.time-a.time);
+      if (rows.size===before || rows.size>total) throw Error('incomplete');
+    }
+  }
+  async function privateModule(kind) {
+    const api = globals().$api;
+    if (kind==='people') {
+      const {data} = await limited(api.officeHours.getLecturersList());
+      return data.map(p=>{
+        // The profile uses userId. lecturerId belongs to the calendar.
+        const id = String(p.userId ?? '').trim();
+        const calendarId = String(p.lecturerId ?? '').trim();
+        const profile = id ? '/user/lecturer?id='+encodeURIComponent(id) : '';
+        const calendar = calendarId ? '/calendar?lecturerId='+encodeURIComponent(calendarId) : '';
+        const team = clean(p.teachingTeamName);
+        return {
+          ...record(profile || '/lecturers-list',p.fullName,
+            [team,p.scientificFieldName].filter(Boolean).join(' · '),'Wykładowca'),
+          profile,calendar,team,
+          surname:clean([p.surname,p.name].filter(Boolean).join(' ')) || p.fullName
+        };
+      });
+    }
+    if (kind==='contacts') {
+      const data = await limited(api.contact.getContacts());
+      return [record('/study/contact','Adresy i kontakty',article('/study/contact',data).body)];
+    }
+    const {activeContext} = await limited(globals().$user.getUserData());
+    if (activeContext.type!=='student') return [];
+    if (kind==='grades') {
+      if (!activeContext.didactic?.id) throw Error('missing grade context');
+      const data = await limited(api.grades.getGrades(activeContext.didactic.id));
+      if (!Array.isArray(data)) throw Error('invalid grades');
+      const rows = [];
+      const label = v => typeof v==='string' ? v : v?.name || v?.title || '';
+      for (const term of data) for (const sub of term.subjects || []) {
+        const name = [sub.name,sub.subjectName,sub.subject,sub.class].map(label).find(v=>typeof v==='string' && v.trim());
+        const values = [], marks=[], display=[];
+        for (const form of sub.forms || []) {
+          values.push(label(form.studyForm),label(form.passForm));
+          for (const grade of form.grades || []) {
+            const value=typeof grade.gradeValue==='number'?String(grade.gradeValue):label(grade.gradeValue);
+            values.push(value,grade.gradeDate);
+            if (value) {
+              marks.push(JSON.stringify([label(form.studyForm),label(form.passForm),value,grade.gradeDate]));
+              display.push(value);
+            }
+          }
+        }
+        let text = values.filter(Boolean).join(' · ');
+        if (!name) {
+          try { text = article('/study/history',sub).body; }
+          catch { continue; }
+        }
+        const semester = typeof term.semester==='number' ? ' · semestr '+term.semester : '';
+        const row=record('/study/history',name || text.slice(0,90),text,'Oceny i przedmioty'+semester);
+        row.gradeDisplay=display.join(', ');
+        if (marks.length) row.gradeHash=await digest(marks.sort());
+        row.pin='subject:'+await digest([term.id,term.semester,sub.id,name]);
+        rows.push(row);
+      }
+      return rows;
+    }
+    return [];
+  }
+  function privateStatus(s) {
+    const labels = Object.entries(folders).map(([kind,[label]])=>
+      label+': '+(sets.get(kind)?.length ?? '…')+(s.errors.has(kind)?' (błąd odczytu)':''));
+    const issues = [...s.errors].filter(k=>!folders[k]).map(k=>scope.querySelector('[value="'+k+'"]').textContent);
+    if (issues.length) labels.push('Niedostępne: '+issues.join(', '));
+    mailbox.textContent = labels.join(' · ');
+    mailbox.hidden = false;
+  }
+  async function privateSync(s,force=false,alertsOnly=false) {
+    if (s.busy || !globals()?.$api?.messages || s.paused || session!==s) return;
+    s.busy = true;
+    const generation = s.generation;
+    s.errors ??= new Set();
+    s.dates ??= new Map();
+    const started=Date.now();
+    const mailDue=force || Object.keys(folders).some(k=>started>=(s.dates.get(k)||0));
+    const modules=alertsOnly?['inbox','archive','grades']:['inbox','archive','contacts','people','grades'];
+    try {
+      for (const kind of modules) {
+        if (s.paused || session!==s || s.generation!==generation) break;
+        if (folders[kind] ? !mailDue : !force && started<(s.dates.get(kind)||0)) continue;
+        privateStatus(s);
+        try {
+          const rows = folders[kind] ? await readFolder(s,kind) : await privateModule(kind);
+          if (session!==s || s.paused || await identity()!==s.key || session!==s || s.paused || s.generation!==generation) break;
+          sets.set(kind,rows);
+          s.errors.delete(kind);
+          if (kind==='archive' && !s.errors.has('inbox')) recordChanges('mail',started);
+          if (kind==='grades') recordChanges('grades',started);
+          s.dates.set(kind,Date.now()+(folders[kind]?600000:ttl));
+          revision++;
+          show();
+        } catch {
+          if (s.generation!==generation || s.paused) break;
+          s.errors.add(kind);
+          s.dates.set(kind,Date.now()+120000);
+        }
+        if (session===s && !s.paused) privateStatus(s);
+      }
+    } finally { s.busy = false; if (session===s) renderCenter(); }
+  }
+  const routes = {
+    '/messages/inbox/archive':'Archiwum wiadomości',
+    '/':'Pulpit', '/calendar':'Kalendarz i plan zajęć',
+    '/messages/inbox':'Wiadomości – skrzynka odbiorcza',
+    '/study/history':'Oceny i przebieg studiów • Realizacja programu',
+    '/study/internships/history':'Praktyki', '/study/contact':'Adresy i kontakty',
+    '/finances/account':'Płatności i świadczenia', '/user/study-tracks':'Studia i mLegitymacja',
+    '/eod/forms':'Podania i wnioski', '/e-file':'Twoja eTeczka',
+    '/eod/paper-applications':'Podania papierowe', '/knowledge-base':'Baza wiedzy',
+    '/careers-office/events':'Wydarzenia', '/faq':'FAQ • Najczęstsze pytania',
+    '/lecturers-list':'Wykładowcy', '/normative-acts':'Zasady i regulaminy',
+    '/student-okd/student-surveys':'Ocena kadry dydaktycznej • Lista ankiet',
+    '/page/studia-w-uniwersytecie-merito':'Studia w Uniwersytecie Merito',
+    '/page/program-studiow-wprowadzenie-ects':'Program studiów • ECTS',
+    '/page/praktyki-3':'Praktyki zawodowe','/page/zakonczenie-studiow-0':'Zakończenie studiów',
+    '/page/plan-zajec-6':'Plan zajęć','/page/e-learning-1':'E-learning',
+    '/page/platnosci-0':'Płatności','/page/swiadczenia-poznan':'Świadczenia'
+  };
+  const index = new Map();
+  const loaded = new Map();
+  let revision = 0;
+  const base = site ? location.origin : 'https://meritogo.pl';
+  function put(path, title, body = '') {
+    const old = index.get(path);
+    title = routes[path] || old?.title || clean(title).slice(0,120);
+    if (!title) return;
+    body = clean(body).slice(0,100000) || old?.body || '';
+    if (old?.title === title && old.body === body) return;
+    revision++;
+    index.set(path,{path,title,body,key:fold(title),text:fold(body)});
+  }
+  for (const [path,title] of Object.entries(routes)) put(path,title);
+  function collect(doc) {
+    for (const a of doc.links) {
+      if (a.closest('#mg-tools') || a.origin !== base || a.hasAttribute('download')) continue;
+      const path = a.pathname + a.search;
+      if (!/^\/[\w/-]+/.test(path) || /logout|signout|delete|token|login|auth|download/i.test(path)) continue;
+      const label = clean(a.textContent);
+      if (!label || /^(zobacz więcej|przejdź)$/i.test(label)) continue;
+      if (/^\/messages\//.test(path) && !Object.hasOwn(routes,path)) continue;
+      put(path,label.replace(/^Przejdź do strony /i,''));
+    }
+  }
+  function capture(doc,path) {
+    const main = doc.querySelector('main');
+    if (!main) return;
+    collect(doc);
+    if (path.startsWith('/messages/')) return;
+    const heading = main.querySelector('h1');
+    const text = [];
+    // Exclude the search UI, navigation, hidden controls and form values.
+    const walker = doc.createTreeWalker(main,NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const el = walker.currentNode.parentElement;
+      if (!el || el.closest('#mg-tools,script,style,nav,aside,form,textarea,[hidden],[aria-hidden=true]')) continue;
+      if (walker.currentNode.data.trim() && el.getClientRects().length) text.push(walker.currentNode.data);
+    }
+    put(path,heading?.textContent || doc.title,text.join(' '));
+  }
+  // Search controls. Message filters only apply to the three mail scopes.
+  const tools = make('div');
+  tools.id = 'mg-options';
+  bar.insertBefore(tools,resultHeader);
+  const filters = make('div');
+  filters.id = 'mg-filters';
+  function control(parent,title,choices) {
+    const label = make('label',title+' ');
+    const node = make(choices ? 'select' : 'input');
+    if (choices) for (const [value,name] of Object.entries(choices)) {
+      const option = make('option',name);
+      option.value = value;
+      node.append(option);
+    }
+    else node.type = 'date';
+    label.append(node);
+    parent.append(label);
+    node.onchange = rerun;
+    return node;
+  }
+  const sort = control(tools,'Sortuj',{
+    rank:'Trafność',az:'Nazwa A–Z',za:'Nazwa Z–A',desc:'Najnowsze',asc:'Najstarsze',
+    team:'Zespół dydaktyczny',sender:'Nadawca A–Z',unread:'Nieprzeczytane najpierw',urgent:'Pilne najpierw'
+  });
+  sort.id = 'mg-sort';
+  const collator = new Intl.Collator('pl',{numeric:true,sensitivity:'base'});
+  const byName = (a,b)=>collator.compare(a.surname || a.title,b.surname || b.title) ||
+    collator.compare(a.title,b.title);
+  function sortOptions() {
+    const people = scope.value==='people';
+    for (const option of sort.options) {
+      const mode=option.value;
+      if (mode==='az' || mode==='za') {
+        const name = people ? 'Nazwisko' : 'Nazwa';
+        const text = name+(mode==='az'?' A–Z':' Z–A');
+        if (option.textContent!==text) option.textContent=text;
+      }
+      option.hidden = option.disabled =
+        (mode==='team' && !people) ||
+        (['sender','unread','urgent'].includes(mode) && !inMail()) ||
+        (['asc','desc'].includes(mode) && !inMail() && !['all','schedule'].includes(scope.value));
+    }
+    if (sort.selectedOptions[0]?.disabled) sort.value='rank';
+  }
+  function compare(a,b) {
+    const left=a.item, right=b.item, x=left.time, y=right.time;
+    switch (sort.value) {
+      case 'az': return byName(left,right);
+      case 'za': return byName(right,left);
+      case 'team':
+      case 'sender': {
+        const l=left[sort.value], r=right[sort.value];
+        return Number(!l)-Number(!r) || collator.compare(l||'',r||'') ||
+          (sort.value==='team'?byName(left,right):y-x);
+      }
+      case 'unread': return Number(left.read)-Number(right.read) || y-x;
+      case 'urgent': return Number(right.urgent)-Number(left.urgent) || y-x;
+      case 'asc':
+      case 'desc':
+        if (!!x!==!!y) return x?-1:1;
+        if (x && y && x!==y) return sort.value==='asc'?x-y:y-x;
+    }
+    return Number(a.approximate)-Number(b.approximate) || b.rank-a.rank || (y||0)-(x||0);
+  }
+  const fuzzy = control(tools,'Literówki');
+  fuzzy.type = 'checkbox';
+  fuzzy.checked = true;
+  const shortcut = make('button');
+  const restoreKey = make('button','Przywróć Alt + K');
+  const hint = make('span');
+  hint.setAttribute('role','status');
+  tools.append(shortcut,restoreKey,hint,filters);
+  const state = control(filters,'Stan',{all:'Wszystkie',unread:'Nieprzeczytane',read:'Przeczytane'});
+  const urgent = control(filters,'Tylko pilne');
+  urgent.type = 'checkbox';
+  const from = control(filters,'Od');
+  const to = control(filters,'Do');
+  const clearFilters = make('button','Wyczyść filtry');
+  filters.append(clearFilters);
+  const inMail = () => ['mail','inbox','archive'].includes(scope.value);
+  function rerun() {
+    revision++;
+    limit = prefs.page;
+    results.scrollTop = 0;
+    show();
+  }
+  function resetFilters() {
+    state.value = 'all';
+    urgent.checked = false;
+    from.value = to.value = '';
+  }
+  clearFilters.onclick = () => { resetFilters(); rerun(); };
+  function accepts(item) {
+    return (!urgent.checked || item.urgent) &&
+      (state.value==='all' || item.read===(state.value==='read')) &&
+      (!from.value || item.day>=from.value) && (!to.value || item.day<=to.value);
+  }
+
+  const keyName = 'mg-search-shortcut-v1';
+  const defaultKey = 'Alt + K';
+  let hotkey = defaultKey, recording = false;
+  const validKey = /^(?:(?:Ctrl|Alt|Meta) \+ )+(?:Shift \+ )?[A-Z0-9]$/;
+  try {
+    const saved = localStorage.getItem(keyName);
+    if (saved && validKey.test(saved)) hotkey = saved;
+  } catch { /* storage disabled */ }
+  function paintKey() {
+    shortcut.textContent = recording ? 'Naciśnij kombinację…' : 'Skrót: '+hotkey;
+    field.placeholder = 'Szukaj w MeritoGO…  ('+hotkey+')';
+    restoreKey.hidden = hotkey===defaultKey || recording;
+  }
+  function saveKey(value) {
+    recording = false;
+    hotkey = value;
+    hint.textContent = '';
+    try { localStorage.setItem(keyName,value); }
+    catch { hint.textContent = 'Skrót działa tylko w tej karcie.'; }
+    paintKey();
+  }
+  paintKey();
+  restoreKey.onclick = () => saveKey(defaultKey);
+  shortcut.onclick = () => {
+    recording = !recording;
+    hint.textContent = recording ? 'Ctrl, Alt lub Meta + litera lub cyfra. Esc anuluje.' : '';
+    paintKey();
+  };
+  shortcut.onblur = () => {
+    if (recording) { recording = false; hint.textContent = ''; paintKey(); }
+  };
+  document.addEventListener('keydown',e=>{
+    if (!bar.isConnected || e.isComposing || e.getModifierState?.('AltGraph')) return;
+    const key = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.metaKey && 'Meta',
+      e.shiftKey && 'Shift',e.code.replace(/^(Key|Digit)/,'')].filter(Boolean).join(' + ');
+    if (recording) {
+      if (e.key==='Tab') return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key==='Escape') { recording=false; hint.textContent=''; paintKey(); }
+      else if (validKey.test(key)) saveKey(key);
+      return;
+    }
+    if (key===hotkey) {
+      if (center.open) center.close();
+      if (plan.open) plan.close();
+      if (drawer.open) drawer.close();
+      e.preventDefault();
+      e.stopPropagation();
+      closePreview();
+      field.focus();
+      field.select();
+    }
+  },true);
+
+  // Match a single insertion, deletion, substitution or adjacent transposition.
+  function near(a,b) {
+    if (Math.abs(a.length-b.length)>1) return false;
+    let i=0;
+    while (i<a.length && a[i]===b[i]) i++;
+    if (a.length!==b.length) return a.length>b.length ?
+      a.slice(i+1)===b.slice(i) : a.slice(i)===b.slice(i+1);
+    return a.slice(i+1)===b.slice(i+1) ||
+      (a[i]===b[i+1] && a[i+1]===b[i] && a.slice(i+2)===b.slice(i+2));
+  }
+  function matchRow(item,words) {
+    let rank = 0, pos = -1, approximate = false;
+    const terms = [];
+    for (let word of words) {
+      if (!item.key.includes(word) && !item.text.includes(word)) {
+        if (!fuzzy.checked || !/^[a-z]{5,32}$/.test(word)) return;
+        item.tokens ??= [...new Set((item.key+' '+item.text).match(/[a-z]{4,}/g))];
+        word = item.tokens.find(token=>near(word,token));
+        if (!word) return;
+        approximate = true;
+      }
+      terms.push(word);
+      if (item.key.includes(word)) rank++;
+      if (pos<0) pos=item.text.indexOf(word);
+    }
+    if (terms.length>1) terms.push(terms.join(' '));
+    return {item,rank,approximate,terms,pos:pos>=item.body.length?0:Math.max(0,pos)};
+  }
+  // Map folded offsets back to the original string, including combining marks.
+  function highlight(node,text,terms) {
+    if (!terms.length) { node.textContent=text; return node; }
+    const normalized = fold(text);
+    const ranges = [];
+    for (const word of new Set(terms)) {
+      for (let i=normalized.indexOf(word);i>=0;i=normalized.indexOf(word,i+word.length))
+        ranges.push([i,i+word.length]);
+    }
+    ranges.sort((a,b)=>a[0]-b[0] || b[1]-a[1]);
+    let offsets;
+    if (normalized.length!==text.length) {
+      offsets=[];
+      let i=0;
+      for (const char of text) {
+        for (let j=0;j<fold(char).length;j++) offsets.push(i);
+        i+=char.length;
+      }
+      offsets.push(i);
+    }
+    let end=0;
+    for (const [a,b] of ranges) {
+      const start = offsets ? offsets[a] : a;
+      const stop = offsets ? offsets[b] : b;
+      if (stop<=end) continue;
+      if (start>end) node.append(text.slice(end,start));
+      node.append(make('mark',text.slice(Math.max(start,end),stop)));
+      end=stop;
+    }
+    node.append(text.slice(end));
+    return node;
+  }
+  const dialog = make('dialog');
+  dialog.id = 'mg-preview';
+  dialog.setAttribute('aria-labelledby','mg-subject');
+  bar.append(dialog);
+  function closePreview() {
+    if (dialog.open) dialog.close();
+    dialog.replaceChildren();
+  }
+  dialog.oncancel = e=>{ e.preventDefault(); closePreview(); };
+  function preview(item,terms) {
+    // No API calls, live HTML, external images or navigation from the preview button.
+    const head = make('div');
+    const close = make('button','Zamknij');
+    close.onclick = closePreview;
+    head.append(make('strong','Podgląd bez zmiany statusu'),close);
+    const subject = highlight(make('h2'),item.title,terms);
+    subject.id = 'mg-subject';
+    const body = highlight(make('article'),item.preview || 'Brak tekstu w danych listy.',terms);
+    const open = make('a','Otwórz w MeritoGO ↗');
+    open.href=base+item.path;
+    open.target='_blank';
+    open.rel='noopener';
+    dialog.replaceChildren(head,subject,highlight(make('p'),item.meta,terms),body,
+      make('small','Otwarcie w portalu może oznaczyć wiadomość jako przeczytaną.'),open);
+    dialog.showModal();
+    body.scrollTop=0;
+    close.focus();
+  }
+  function personResult(item,terms,approximate) {
+    const row = make('div');
+    row.className='mg-person';
+    const details=make('div');
+    const title=highlight(make('strong'),item.title,terms);
+    details.append(title);
+    if (approximate) details.append(make('span','Podobny wynik'));
+    if (item.body) details.append(highlight(make('small'),item.body,terms));
+    const actions=make('div');
+    actions.className='mg-actions';
+    for (const [label,path] of [['Profil',item.profile],['Kalendarz',item.calendar]]) {
+      const action=make(path?'a':'button',label);
+      action.setAttribute('aria-label',label+' – '+item.title);
+      if (path) {
+        action.href=base+path;
+        action.target='_blank';
+        action.rel='noopener';
+        action.title=label+' – '+item.title+' (nowa karta)';
+      } else {
+        action.disabled=true;
+        action.title='Brak identyfikatora w MeritoGO';
+      }
+      actions.append(action);
+    }
+    if (!item.profile) {
+      const fallback=make('a','Lista wykładowców');
+      fallback.href=base+'/lecturers-list';
+      fallback.target='_blank';
+      fallback.rel='noopener';
+      details.append(fallback);
+    }
+    row.append(details,actions);
+    return row;
+  }
+  let progress = '', running = false, original = false;
+  let lastQuery, lastRevision, matches = [], limit = 20;
+  const more = make('button','Pokaż więcej');
+  more.onclick = () => { limit += prefs.page; show(true); };
+  function show(force = false) {
+    clearQuery.hidden=!field.value;
+    const query = clean(fold(field.value));
+    const labelPins='★ Ulubione · '+pins.size;
+    if (favorites.textContent!==labelPins) favorites.textContent=labelPins;
+    favorites.setAttribute('aria-pressed',String(scope.value==='favorites'));
+    const changed = query !== lastQuery || lastRevision !== revision;
+    const words = query ? query.split(' ') : [];
+    if (query !== lastQuery) { limit = prefs.page; results.scrollTop = 0; }
+    if (changed) {
+      lastQuery = query;
+      lastRevision = revision;
+      matches = [];
+      if (query || (scope.value !== 'all' && scope.value !== '')) for (const item of searchable()) {
+        if (inMail() && !accepts(item)) continue;
+        const match = matchRow(item,words);
+        if (match) matches.push(match);
+      }
+      sortOptions();
+      matches.sort(compare);
+    }
+    filters.hidden = !inMail();
+    const invalid = inMail() && from.value && to.value && from.value>to.value;
+    const label = [invalid?'Data początkowa jest późniejsza niż końcowa.':
+      query || scope.value!=='all' ? (matches.length ? 'Wyniki: '+matches.length : scope.value==='favorites' && !query ? (pins.size?'Ulubione nie są jeszcze dostępne w indeksie.':'Dodaj wyniki gwiazdką lub własny link w ustawieniach.') : 'Brak wyników') : '', progress].filter(Boolean).join(' · ');
+    if (status.textContent !== label) status.textContent = label;
+    resultHeader.hidden = !label;
+    paintResults();
+    if (!changed && !force) return;
+    const shown = matches.slice(0,limit);
+    const signature = JSON.stringify([!!pinKey,query,matches.length>limit,...shown.map(({item,pos,terms})=>[pins.has(identify(item)),item.path,item.calendar,item.title,item.meta,terms,item.body.slice(Math.max(0,pos-55),pos+115),item.body.length])]);
+    if (signature === previous) return;
+    previous = signature;
+    const list = document.createDocumentFragment();
+    for (const {item,pos,terms,approximate} of shown) {
+      if (item.profile!==undefined) {
+        list.append(withStar(item,personResult(item,terms,approximate)));
+        continue;
+      }
+      const mail = item.preview!==undefined;
+      const link = highlight(make(mail?'button':'a'),item.title,terms);
+      if (mail) {
+        link.className = 'mg-message';
+        link.onclick = ()=>preview(item,terms);
+        link.append(make('span','Podgląd'));
+      } else {
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.title = 'Otwórz w nowej karcie';
+        link.href = item.external ? item.path : base + item.path;
+      }
+      if (approximate) link.append(make('span','Podobny wynik'));
+      if (item.meta) link.append(highlight(make('small'),item.meta,terms));
+      if (item.body) link.append(highlight(make('small'),(pos>55?'…':'') + item.body.slice(Math.max(0,pos-55),pos+115) + (item.body.length>pos+115?'…':''),terms));
+      list.append(withStar(item,link));
+    }
+    if (matches.length > limit) list.append(more);
+    results.replaceChildren(list);
+  }
+  let previous;
+  // Nuxt supplies the same read-only API client and active context as the portal.
+  function globals() {
+    const props = document.querySelector('#__nuxt')?.__vue_app__?.config?.globalProperties;
+    return props?.$nuxt || props;
+  }
+  const apiPath = /^\/(?:knowledge-base(?:\?category=([\w-]+))?|faq|page(?:\?id=([\da-f-]{36})|\/([\w-]+)))$/i;
+  const ttl = 30 * 60_000, retention = 24 * 60 * 60_000;
+  let session, checking = false, autoJob, manual = false;
+  const apiDates = new Map();
+  const badge = make('output');
+  badge.id = 'mg-cache';
+  const clear = make('button','Wyczyść indeks');
+  clear.hidden = true;
+  const settings = make('details');
+  settings.id='mg-settings';
+  const panel=make('div');
+  panel.append(scan,toggle,clear);
+  settings.append(make('summary','Narzędzia'),panel);
+  bar.insertBefore(settings,tools);
+  scan.addEventListener('click',()=>{settings.open=true;});
+  bar.insertBefore(badge,results);
+  bar.append(badge,mailbox);
+  // Preferences belong to this browser profile. Pins are scoped to a portal account.
+  const prefKey = 'bettermeritogo.preferences.v1';
+  const cardNames={day:'Podsumowanie dnia',agenda:'Dzisiejsze zajęcia',inbox:'Nieprzeczytane wiadomości',changes:'Co nowego',saved:'Ulubione'};
+  const defaults = () => ({foldResults:false,board:true,university:true,desktop:false,push_mail:true,push_grades:true,push_plan:true,
+    order:Object.keys(cardNames),hiddenCards:[],wide:['day'],start:'last',last:'all',page:20,monitor:true,tracking:true,compact:false,original:false,
+    fuzzy:true,counts:true,sorts:{}});
+  function readLocal(key,fallback) {
+    try { return JSON.parse(localStorage.getItem(key)) ?? fallback; }
+    catch { return fallback; }
+  }
+  const known = (select,value) => [...select.options].some(o=>o.value===value);
+  function preferences() {
+    const data = readLocal(prefKey,{});
+    const p = defaults();
+    if (known(scope,data.start)) p.start=data.start;
+    if (known(scope,data.last)) p.last=data.last;
+    if ([10,20,50,100].includes(data.page)) p.page=data.page;
+    for (const key of ['order','hiddenCards','wide']) {
+      if (!Array.isArray(data[key])) continue;
+      const valid=data[key].filter(k=>typeof k==='string' && Object.hasOwn(cardNames,k));
+      p[key]=[...new Set(key==='order'?valid.concat(p.order):valid)];
+    }
+    for (const name of ['foldResults','board','university','desktop','push_mail','push_grades','push_plan','compact','original','fuzzy','counts','tracking','monitor'])
+      if (typeof data[name]==='boolean') p[name]=data[name];
+    for (const [name,value] of Object.entries(data.sorts || {}))
+      if (known(scope,name) && known(sort,value)) p.sorts[name]=value;
+    return p;
+  }
+  let prefs=preferences(), pins=new Map(), pinKey='', returnScope='all';
+  const prefButton=make('button','Ustawienia');
+  prefButton.id='mg-preferences';
+  const favorites=make('button');
+  favorites.id='mg-favorites';
+  favorites.hidden=!site;
+  const notice=make('small');
+  notice.setAttribute('role','status');
+  notice.id='mg-notice';
+  bar.insertBefore(favorites,settings);
+  bar.insertBefore(prefButton,settings);
+  bar.insertBefore(notice,results);
+  const drawer=make('dialog');
+  drawer.id='mg-panel';
+  drawer.setAttribute('aria-labelledby','mg-panel-title');
+  bar.append(drawer);
+  const head=make('header');
+  const title=make('strong','BetterMeritoGO · Ustawienia');
+  title.id='mg-panel-title';
+  const done=make('button','Gotowe');
+  done.onclick=()=>drawer.close();
+  head.append(title,done);
+  drawer.append(head);
+  function section(title) {
+    const box=make('section');
+    box.append(make('h3',title));
+    drawer.append(box);
+    return box;
+  }
+  const searchPrefs=section('Wyszukiwanie');
+  const start=control(searchPrefs,'Zakres po otwarciu',Object.fromEntries([
+    ['last','Ostatnio używany'],...[...scope.options].map(o=>[o.value,o.textContent])
+  ]));
+  start.id='mg-start';
+  const size=control(searchPrefs,'Wyników na raz',{10:'10',20:'20',50:'50',100:'100'});
+  size.id='mg-size';
+  const order=control(searchPrefs,'Sortowanie w bieżącym zakresie',{});
+  order.id='mg-order';
+  function checkbox(parent,name,label) {
+    const input=control(parent,label);
+    input.type='checkbox';
+    input.id='mg-pref-'+name;
+    input.onchange=()=>{
+      prefs[name]=input.checked;
+      savePrefs();
+      applyPrefs();
+    };
+    return input;
+  }
+  const spelling=checkbox(searchPrefs,'fuzzy','Uwzględniaj literówki');
+  const shortcutBox=make('div');
+  shortcutBox.className='mg-shortcut';
+  shortcutBox.append(shortcut,restoreKey,hint);
+  searchPrefs.append(shortcutBox);
+  const appearance=section('Wygląd');
+  const compact=checkbox(appearance,'compact','Kompaktowe wyniki');
+  const counts=checkbox(appearance,'counts','Pokaż liczniki synchronizacji');
+  const layout=checkbox(appearance,'original','Oryginalny układ pulpitu MeritoGO');
+  const bookmarks=section('Ulubione');
+  const linkName=make('input'), linkUrl=make('input'), add=make('button','Dodaj link');
+  linkName.placeholder='Nazwa, np. Moodle';
+  linkUrl.placeholder='https://…';
+  linkName.setAttribute('aria-label','Nazwa odnośnika');
+  linkUrl.setAttribute('aria-label','Adres HTTPS');
+  linkName.maxLength=80;
+  linkUrl.type='url';
+  linkUrl.maxLength=2048;
+  const bookmarkList=make('div');
+  bookmarkList.id='mg-bookmarks';
+  bookmarks.append(make('small','Gwiazdka przy wyniku dodaje go do ulubionych. Własne linki zapisuj bez danych logowania i tokenów.'),linkName,linkUrl,add,bookmarkList);
+  const footer=make('footer');
+  const reset=make('button','Przywróć ustawienia domyślne');
+  const feedback=make('small','Zmiany zapisują się automatycznie w tej przeglądarce.');
+  feedback.setAttribute('role','status');
+  footer.append(reset,feedback);
+  drawer.append(footer);
+
+  function storeLocal(key,value) {
+    try {
+      localStorage.setItem(key,JSON.stringify(value));
+      if (drawer.open) feedback.textContent='Zapisano w tej przeglądarce.';
+    } catch {
+      feedback.textContent=notice.textContent='Brak miejsca lub dostępu do pamięci. Zmiany tylko w tej karcie.';
+    }
+  }
+  function savePrefs() { storeLocal(prefKey,prefs); }
+  function applyPrefs() {
+    if (tracking.checked && !prefs.tracking) erasePlan();
+    if (session?.scope && (!prefs.monitor || monitor.checked!==prefs.monitor)) loadLog(session);
+    monitor.checked=prefs.monitor;
+    tracking.checked=prefs.tracking;
+    renderCenter();
+    original=prefs.original;
+    editCards();
+    paintDesktop();
+    fuzzy.checked=spelling.checked=prefs.fuzzy;
+    compact.checked=prefs.compact;
+    layout.checked=prefs.original;
+    counts.checked=prefs.counts;
+    start.value=prefs.start;
+    size.value=String(prefs.page);
+    bar.classList.toggle('mg-compact',prefs.compact);
+    bar.classList.toggle('mg-no-counts',!prefs.counts);
+    sort.value=prefs.sorts[scope.value] || 'rank';
+    sortOptions();
+    limit=prefs.page;
+    revision++;
+    refresh();
+  }
+  function showOptions() {
+    order.replaceChildren(...[...sort.options].filter(o=>!o.disabled).map(o=>o.cloneNode(true)));
+    order.value=sort.value;
+    order.parentElement.firstChild.textContent='Sortuj · '+scope.selectedOptions[0].textContent+' ';
+    bookmarkControls();
+  }
+  prefButton.onclick=()=>{
+    settings.open=false;
+    showOptions();
+    paintDesktop();
+    drawer.showModal();
+    drawer.scrollTop=0;
+    done.focus();
+  };
+  drawer.onclose=()=>{recording=false;paintKey();hint.textContent='';};
+  reset.onclick=()=>{
+    prefs=defaults();
+    collapsed=false;
+    saveKey(defaultKey);
+    resetFilters();
+    scope.value='all';
+    savePrefs();
+    applyPrefs();
+    showOptions();
+    feedback.textContent='Przywrócono ustawienia. Ulubione pozostały bez zmian.';
+  };
+  start.onchange=()=>{prefs.start=start.value;savePrefs();};
+  size.onchange=()=>{prefs.page=Number(size.value);savePrefs();rerun();};
+  order.onchange=()=>{sort.value=order.value;sort.onchange();};
+  sort.onchange=()=>{prefs.sorts[scope.value]=sort.value;savePrefs();rerun();};
+  fuzzy.onchange=()=>{prefs.fuzzy=spelling.checked=fuzzy.checked;savePrefs();rerun();};
+  favorites.onclick=()=>{
+    if (scope.value==='favorites') scope.value=returnScope;
+    else {returnScope=scope.value;scope.value='favorites';}
+    field.value='';
+    scope.onchange();
+  };
+  function https(value) {
+    try {
+      const url=new URL(value);
+      if (url.protocol==='https:' && !url.username && !url.password) return url.href;
+    } catch { /* invalid address */ }
+    return '';
+  }
+  function readPins() {
+    pins=new Map();
+    if (!pinKey) return;
+    const saved=readLocal(pinKey,[]);
+    if (!Array.isArray(saved)) return;
+    for (const pin of saved) {
+      if (typeof pin?.id!=='string') continue;
+      if (pin.id.startsWith('link:')) {
+        const url=https(pin.url);
+        if (!url || typeof pin.name!=='string') continue;
+        pins.set(pin.id,{id:pin.id,name:pin.name.slice(0,80),url});
+      } else pins.set(pin.id,{id:pin.id});
+    }
+  }
+  function identify(item) {
+    if (item.pin) return item.pin;
+    if (item.profile!==undefined) return item.profile || item.calendar;
+    return item.path;
+  }
+  function* customLinks() {
+    for (const pin of pins.values()) if (pin.url)
+      yield {...record(pin.url,pin.name,new URL(pin.url).hostname,'Własny link'),external:true,pin:pin.id};
+  }
+  function* pinnedItems() {
+    const found=new Map();
+    function take(item) {
+      const id=identify(item);
+      if (pins.has(id)) found.set(id,item);
+    }
+    for (const item of index.values()) take(item);
+    for (const rows of sets.values()) for (const row of rows) take(row);
+    for (const item of customLinks()) take(item);
+    for (const id of pins.keys()) if (found.has(id)) yield found.get(id);
+  }
+  function bookmarkControls() {
+    linkName.disabled=linkUrl.disabled=add.disabled=!pinKey;
+    bookmarkList.replaceChildren();
+    if (!pinKey) {bookmarkList.textContent='Ulubione wymagają aktywnego konta MeritoGO.';return;}
+    const names=new Map([...pinnedItems()].map(item=>[identify(item),item.title]));
+    for (const id of pins.keys()) {
+      const row=make('div');
+      const remove=make('button','Usuń');
+      remove.onclick=()=>changePin(id);
+      row.append(make('span',names.get(id)||'Pozycja poza bieżącym indeksem'),remove);
+      bookmarkList.append(row);
+    }
+  }
+  function changePin(id,pin) {
+    if (!pinKey || !id) return;
+    if (pin) pins.set(id,pin);
+    else pins.delete(id);
+    storeLocal(pinKey,[...pins.values()]);
+    drawBoard();
+    revision++;
+    show();
+    if (drawer.open) bookmarkControls();
+  }
+  add.onclick=()=>{
+    const url=https(linkUrl.value),name=clean(linkName.value);
+    if (!url || !name) {feedback.textContent='Podaj nazwę i poprawny adres HTTPS.';return;}
+    const id='link:'+url;
+    changePin(id,{id,url,name});
+    linkName.value=linkUrl.value='';
+  };
+  function withStar(item,element) {
+    const id=identify(item);
+    const row=make('div');
+    row.className='mg-result';
+    row.append(element);
+    if (!id || !pinKey) return row;
+    const active=pins.has(id);
+    const star=make('button',active?'★':'☆');
+    star.className='mg-star';
+    star.setAttribute('aria-pressed',String(active));
+    star.title=(active?'Usuń z ulubionych':'Dodaj do ulubionych')+' – '+item.title;
+    star.setAttribute('aria-label',star.title);
+    star.onclick=()=>{
+      const scroll=results.scrollTop;
+      const pos=[...results.querySelectorAll('.mg-star')].indexOf(star);
+      changePin(id,active?null:{id});
+      results.scrollTop=scroll;
+      (results.querySelectorAll('.mg-star')[pos] || favorites).focus({preventScroll:true});
+    };
+    row.append(star);
+    return row;
+  }
+  window.addEventListener('storage',e=>{
+    if (pinKey && (e.key===pinKey || e.key===null)) {
+      readPins(); revision++; show(); drawBoard();
+      if (drawer.open) bookmarkControls();
+    }
+    if (logKey && (e.key===logKey || e.key===null)) {readLog();renderCenter();}
+    if (planKey && e.key===planKey) { snapshot=storedPlan(); renderPlan(); }
+    if (e.key===prefKey) {
+      prefs=preferences();
+      applyPrefs();
+      if (drawer.open) showOptions();
+    }
+    if (e.key===keyName && validKey.test(e.newValue)) { hotkey=e.newValue; paintKey(); }
+  });
+  // Weekly timetable. Only normalized student events enter the local snapshot.
+  const planButton=make('button','Plan zajęć');
+  planButton.id='mg-plan-button';
+  const nextLesson=make('button');
+  nextLesson.id='mg-next';
+  nextLesson.hidden=true;
+  const plan=make('dialog');
+  plan.id='mg-plan';
+  plan.setAttribute('aria-label','Plan zajęć BetterMeritoGO');
+  bar.insertBefore(planButton,favorites);
+  bar.insertBefore(nextLesson,resultHeader);
+  bar.append(plan);
+  const planHeader=make('header'), weekTitle=make('strong'), planStatus=make('small');
+  const controls=make('div'), compareBox=make('div'), agenda=make('div');
+  controls.className='mg-week-nav';
+  compareBox.className='mg-compare';
+  agenda.id='mg-agenda';
+  const action=(text,fn)=>{
+    const btn=make('button',text);
+    btn.onclick=fn;
+    return btn;
+  };
+  const historyButton=action('Zmiany',()=>{
+    historyView=!historyView;
+    if (historyView && snapshot) {
+      snapshot.seen=snapshot.updated;
+      persistPlan();
+    }
+    renderPlan();
+  });
+  const refreshPlan=action('Odśwież',()=>void checkPlan(true));
+  const exportPlan=action('Eksport ICS',downloadWeek);
+  const prevWeek=action('←',()=>moveWeek(-1)), nextWeek=action('→',()=>moveWeek(1));
+  prevWeek.setAttribute('aria-label','Poprzedni tydzień');
+  nextWeek.setAttribute('aria-label','Następny tydzień');
+  const todayButton=action('Dziś',()=>{week=monday(Date.now());clearTeacher();});
+  planHeader.append(make('strong','Plan zajęć'),historyButton,refreshPlan,exportPlan,action('Zamknij',()=>plan.close()));
+  controls.append(prevWeek,weekTitle,nextWeek,todayButton);
+  const person=make('input'), candidates=make('datalist');
+  candidates.id='mg-teachers';
+  person.type='search';
+  person.placeholder='Nazwisko wykładowcy…';
+  person.setAttribute('aria-label','Porównaj z planem wykładowcy');
+  person.setAttribute('list',candidates.id);
+  const compareNote=make('small');
+  const compareButton=action('Porównaj',compareTeacher);
+  const stopCompare=action('Usuń porównanie',clearTeacher);
+  stopCompare.hidden=true;
+  compareBox.append(person,candidates,compareButton,stopCompare,compareNote);
+  planStatus.setAttribute('role','status');
+  plan.append(planHeader,planStatus,controls,compareBox,agenda);
+  const tracking=checkbox(appearance,'tracking','Zapisuj plan i wykrywaj zmiany na tym urządzeniu');
+  const forgetPlan=action('Usuń historię i zapis planu',()=>{
+    erasePlan();
+    renderPlan();
+    feedback.textContent='Usunięto zapis planu. Następny odczyt będzie punktem odniesienia.';
+  });
+  appearance.append(make('small','Plan, sale i prowadzący są zapisywani lokalnie dla bieżącego konta. Wyłączenie usuwa zapis. Historia obejmuje do 100 zmian z 30 dni.'),forgetPlan);
+  tracking.onchange=()=>{
+    prefs.tracking=tracking.checked;
+    savePrefs();
+    if (!prefs.tracking) erasePlan();
+    else if (currentPlan) commitPlan(currentPlan);
+    renderPlan();
+  };
+  let snapshot=null,currentPlan=null,planKey='',week=0,historyView=false,planProblem='',memoryOnly=false;
+  let compareRows=[],compareSeq=0,comparisonName='';
+  const dayMs=86400000;
+  function midnight(value) {const d=new Date(value);return d.setHours(0,0,0,0);}
+  function shift(value,n) {const d=new Date(value);return d.setDate(d.getDate()+n);}
+  function monday(value) {return shift(midnight(value),-((new Date(value).getDay()+6)%7));}
+  const dateLabel=value=>new Date(value).toLocaleDateString('pl-PL',{day:'numeric',month:'short'});
+  const clock=value=>new Date(value).toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'});
+  const duration=ms=>{
+    const mins=Math.max(0,Math.ceil(ms/60000));
+    return [mins>=1440?Math.floor(mins/1440)+' d':'',mins>=60?Math.floor(mins%1440/60)+' godz.':'',mins%60?mins%60+' min':''].filter(Boolean).join(' ') || '0 min';
+  };
+  const inactive=e=>['moveTo','moveToWithoutDate','cancelled','canceled'].includes(e.status);
+  const statusLabel=e=>({moveTo:'Przeniesiono',moveToWithoutDate:'Przeniesiono bez terminu',moveFrom:'Nowy termin',
+    cancelled:'Odwołano',canceled:'Odwołano'})[e.status] || '';
+  const timeRange=e=>e.allDay?'Cały dzień':clock(e.start)+'–'+clock(e.end);
+  const when=e=>dateLabel(e.start)+' · '+timeRange(e);
+  const details=e=>[e.form,e.online?'Online':'',e.room,e.teacher,statusLabel(e)].filter(Boolean).join(' · ');
+  function normalizeLesson(e) {
+    const start=+new Date(e.start), end=+new Date(e.end);
+    if (!e.name || !Number.isFinite(start) || !Number.isFinite(end) || end<=start) throw Error('Invalid event');
+    const room=(e.rooms||[]).map(r=>typeof r==='string'?r:r?.name).filter(Boolean).join(', ');
+    const teacher=(e.lecturer || e.lecturers || []).map(p=>p.fullName).filter(Boolean).sort().join(', ');
+    return {id:String(e.id || ''),name:clean(e.name),start,end,form:clean(e.classFormShortName),
+      status:String(e.status||''),allDay:!!e.allDay,room:room || clean(e.localization?.address),
+      online:!!e.isOnline,teacher};
+  }
+  async function studentPlan(s,force) {
+    const from=monday(Date.now()),until=shift(from,35);
+    const api=globals().$api.classSchedule;
+    const result=await limited(api.getStudentEvents({start:isoDay(new Date(from)),end:isoDay(new Date(until))}));
+    const events=result.events;
+    if (!Array.isArray(events)) throw Error('Missing schedule');
+    const items=[],rows=[],sources=[];
+    for (const e of events) {
+      const lesson=normalizeLesson(e);
+      if (lesson.start<from || lesson.start>=until) continue;
+      items.push(lesson);
+      sources.push(e);
+      const day=isoDay(new Date(lesson.start));
+      const text=article('/calendar',[e.name,e.description,e.tooltip,e.rooms,e.localization,e.groups]).body;
+      rows.push({...record('/calendar?date='+day,e.name,text,day+' · '+timeRange(lesson)),
+        time:lesson.start,pin:'event:'+await digest(e.id || [e.name,e.start])});
+    }
+    // The list may omit lecturers. Read permitted details with bounded concurrency.
+    let cursor=0;
+    async function enrich() {
+      while (cursor<items.length && session===s && !s.paused) {
+        const pos=cursor++, lesson=items[pos];
+        const e=sources[pos];
+        if (!lesson.id || lesson.teacher || inactive(lesson) || !e?.hasPermissionToGetDetails?.()) continue;
+        const saved=snapshot?.items.find(i=>i.id===lesson.id && i.start===lesson.start);
+        if (!force && saved?.teacher && Date.now()-saved.teacherAt<ttl) {
+          lesson.teacher=saved.teacher;
+          lesson.teacherAt=saved.teacherAt;
+          continue;
+        }
+        try {
+          const info=await limited(api.getEventDetails(e.id));
+          lesson.teacher=(info.lecturer||[]).map(p=>p.fullName).filter(Boolean).sort().join(', ');
+          lesson.teacherAt=Date.now();
+        } catch { break; }
+      }
+    }
+    await Promise.all([enrich(),enrich()]);
+    items.forEach((item,i)=>{
+      if (!item.teacher) return;
+      rows[i].body+=' · '+item.teacher;
+      rows[i].text+=' '+fold(item.teacher);
+    });
+    return {from,until,items:items.sort((a,b)=>a.start-b.start),rows};
+  }
+  function diffPlan(old,now) {
+    const changes=[],missing=[];
+    const prior=[...old.items,...(old.missing||[])];
+    const remaining=new Set(prior);
+    const inRange=(item,range)=>item.start>=range.from && item.start<range.until;
+    const unique=(list,test)=>{const found=list.filter(test);return found.length===1?found[0]:null;};
+    const unmatched=[];
+    function pair(before,after) {
+      remaining.delete(before);
+      const fields=[];
+      if (before.start!==after.start || before.end!==after.end || before.allDay!==after.allDay)
+        fields.push(when(before)+' → '+when(after));
+      if (!after.teacher && before.teacher) after.teacher=before.teacher;
+      for (const [k,label] of [['room','Sala'],['teacher','Prowadzący'],['form','Forma'],['name','Nazwa']]) {
+        if (before[k]!==after[k] && (k!=='teacher'||before.teacher))
+          fields.push(label+' '+(before[k]||'—')+' → '+(after[k]||'—'));
+      }
+      if (before.online!==after.online) fields.push(after.online?'Przejście na zajęcia online':'Przejście na zajęcia stacjonarne');
+      if (before.status!==after.status) fields.push(statusLabel(after)||after.status||'Przywrócono termin');
+      if (fields.length) changes.push({title:after.name,when:when(after),text:fields.join(' · ')});
+    }
+    for (const item of now.items) {
+      const prev=[...remaining].find(p=>p.start===item.start && (item.id && p.id===item.id || p.name===item.name && p.form===item.form));
+      if (prev) pair(prev,item);
+      else unmatched.push(item);
+    }
+    for (const item of unmatched) {
+      const same=p=>p.id && p.id===item.id;
+      const prev=unique(prior,same);
+      if (prev && remaining.has(prev) && unique(now.items,same)) pair(prev,item);
+      else if (inRange(item,old)) changes.push({title:item.name,when:when(item),text:'Nowy wpis · '+details(item)});
+    }
+    for (const prev of remaining) {
+      if (!inRange(prev,now) || prev.end<Date.now()) continue;
+      if ((old.missing||[]).includes(prev))
+        changes.push({title:prev.name,when:when(prev),text:'Brak w dwóch kolejnych odczytach. Sprawdź w MeritoGO.'});
+      else missing.push(prev);
+    }
+    return {changes,missing};
+  }
+  function persistPlan() {
+    if (!planKey || !prefs.tracking || !snapshot) return;
+    try {localStorage.setItem(planKey,JSON.stringify(snapshot));memoryOnly=false;}
+    catch {memoryOnly=true;}
+  }
+  function erasePlan() {
+    if (planKey) try {localStorage.removeItem(planKey);} catch {memoryOnly=true;}
+    snapshot=null;
+    historyView=false;
+  }
+  function storedPlan() {
+    const saved=planKey && prefs.tracking && readLocal(planKey,null);
+    return saved && Array.isArray(saved.items) && Array.isArray(saved.history) &&
+      saved.updated>Date.now()-30*dayMs ? saved:null;
+  }
+  function commitPlan(now) {
+    currentPlan=now;
+    if (!prefs.tracking) return;
+    const stored=storedPlan();
+    if (stored && (!snapshot || stored.updated>snapshot.updated)) snapshot=stored;
+    const old=snapshot;
+    const {changes,missing}=old?diffPlan(old,now):{changes:[],missing:[]};
+    const history=changes.map(change=>({...change,at:now.updated})).concat(old?.history||[])
+      .filter(c=>c.at>Date.now()-30*dayMs).slice(0,100);
+    snapshot={...now,history,missing,seen:historyView?now.updated:old?.seen||0};
+    persistPlan();
+    notifyDesktop('plan',changes.length);
+  }
+  async function checkPlan(force=false) {
+    const s=session;
+    if (!s?.ready || s.paused || s.planBusy || (!force && Date.now()<s.planNext)) return;
+    const generation=s.generation;
+    s.planBusy=true;
+    refreshPlan.disabled=true;
+    planProblem='';
+    renderPlan();
+    try {
+      const user=await limited(globals().$user.getUserData());
+      if (user.activeContext?.type!=='student') {s.planNext=Infinity; planProblem='Plan wymaga kontekstu studenta.';return;}
+      const {from,until,items,rows}=await studentPlan(s,force);
+      if (await identity()!==s.key || session!==s || s.paused || generation!==s.generation) return;
+      commitPlan({from,until,items,updated:Date.now()});
+      sets.set('schedule',rows);
+      s.planNext=Date.now()+ttl;
+      revision++;show();
+    } catch {
+      if (session===s) {
+        s.planNext=Date.now()+120000;
+        planProblem='Nie udało się odświeżyć planu. Zachowano poprzednie dane.';
+      }
+    } finally {
+      s.planBusy=false;
+      if (session===s) {refreshPlan.disabled=false;renderPlan();}
+    }
+  }
+  function planData() {return currentPlan || snapshot;}
+  function weekly(items) {return items.filter(e=>e.start>=week && e.start<shift(week,7));}
+  function moveWeek(direction) {week=shift(week,7*direction);clearTeacher();}
+  function clearTeacher() {
+    compareSeq++;
+    compareRows=[];
+    comparisonName=compareNote.textContent=person.value='';
+    candidates.replaceChildren();
+    stopCompare.hidden=true;
+    compareButton.disabled=false;
+    renderPlan();
+  }
+  let choices=new Map();
+  person.oninput=()=>{
+    const query=fold(person.value.trim());
+    candidates.replaceChildren();
+    if (choices.has(person.value)) return;
+    choices=new Map();
+    if (query.length<2) return;
+    for (const p of sets.get('people')||[]) {
+      if (!p.calendar || !p.key.includes(query)) continue;
+      let name=p.title+(p.team?' · '+p.team:'');
+      if (choices.has(name)) name+=' · '+(choices.size+1);
+      choices.set(name,p);
+      const option=make('option');
+      option.value=name;
+      candidates.append(option);
+      if (choices.size>=20) break;
+    }
+  };
+  async function compareTeacher() {
+    const p=choices.get(person.value);
+    if (!p) {compareNote.textContent='Wpisz co najmniej 2 litery i wybierz osobę z listy.';return;}
+    const seq=++compareSeq;
+    const s=session;
+    compareButton.disabled=true;
+    compareNote.textContent='Pobieranie…';
+    try {
+      const lecturerId=new URL(p.calendar,base).searchParams.get('lecturerId');
+      const {events}=await limited(globals().$api.classSchedule.getLecturerEventsByLecturerId({
+        lecturerId,start:isoDay(new Date(week)),end:isoDay(new Date(shift(week,7)))
+      }));
+      if (await identity()!==s.key || session!==s || seq!==compareSeq) return;
+      compareRows=weekly(events.map(normalizeLesson));
+      comparisonName=p.title;
+      compareNote.textContent=p.title+' · wydarzenia: '+compareRows.length;
+      stopCompare.hidden=false;
+      renderPlan();
+    } catch {if (seq===compareSeq) compareNote.textContent='Nie udało się odczytać kalendarza wykładowcy.';}
+    finally {if (seq===compareSeq) compareButton.disabled=false;}
+  }
+  function updateNext() {
+    const now=Date.now();
+    const item=planData()?.items.find(e=>e.end>now && !inactive(e) && !e.allDay);
+    nextLesson.hidden=!item || (!board.hidden && !prefs.hiddenCards.includes('day'));
+    if (!item) return;
+    const text=(item.start<=now?'Trwa · do '+clock(item.end):'Za '+duration(item.start-now))+
+      '  ·  '+item.name+'  ·  '+when(item)+(item.online?' · Online':item.room?' · '+item.room:'');
+    if (nextLesson.textContent!==text) nextLesson.textContent=text;
+    nextLesson.onclick=()=>openPlan(monday(item.start));
+  }
+  planButton.hidden=!site;
+  function openPlan(requested) {
+    historyView=false;
+    week=requested;
+    clearTeacher();
+    plan.showModal();
+    if (!currentPlan) void checkPlan();
+  }
+  planButton.onclick=()=>openPlan(monday(Date.now()));
+  plan.onclose=()=>{historyView=false;clearTeacher();};
+  function colorFor(name) {
+    let n=0;
+    for (const ch of name) n=(n*31+ch.codePointAt(0))%360;
+    return 'hsl('+n+' 70% 53%)';
+  }
+  function renderPlan() {
+    const data=planData();
+    const history=snapshot?.history||[];
+    renderCenter();
+    const unread=history.filter(c=>!c.seen && c.at>snapshot.seen).length;
+    planButton.textContent='Plan zajęć'+(unread?' · '+unread:'');
+    updateNext();
+    historyButton.textContent=historyView?'Wróć do planu':'Zmiany ('+history.length+')';
+    controls.hidden=compareBox.hidden=historyView;
+    exportPlan.hidden=historyView;
+    historyButton.hidden=!prefs.tracking;
+    const updated=data?'Odczyt '+new Date(data.updated).toLocaleString('pl-PL'):'';
+    planStatus.textContent=[session?.planBusy?'Aktualizacja…':planProblem || updated || 'Oczekiwanie na plan…',
+      memoryOnly?'Zapis niedostępny · tylko w tej karcie':'',
+      snapshot?.missing?.length?'Do potwierdzenia: '+snapshot.missing.length:''].filter(Boolean).join(' · ');
+    agenda.replaceChildren();
+    if (historyView) {
+      if (!history.length) agenda.append(make('p','Brak wykrytych zmian. Pierwszy odczyt jest punktem odniesienia.'));
+      for (const change of history) {
+        const row=make('section');
+        row.append(make('small','Wykryto '+new Date(change.at).toLocaleString('pl-PL')),make('strong',change.title+' · '+change.when),make('p',change.text));
+        agenda.append(row);
+      }
+      return;
+    }
+    const last=shift(week,6);
+    weekTitle.textContent=dateLabel(week)+' – '+dateLabel(last)+' '+new Date(last).getFullYear();
+    prevWeek.disabled=!data || week<=data.from;
+    nextWeek.disabled=!data || shift(week,7)>=data.until;
+    const own=weekly(data?.items||[]);
+    exportPlan.disabled=!own.some(e=>!inactive(e));
+    if (!data) return;
+    const merged=[...own,...compareRows.map(e=>({...e,other:true}))].sort((a,b)=>a.start-b.start);
+    if (!merged.length) {
+      agenda.append(make('p','Brak zajęć w tym tygodniu.'));
+      const upcoming=data.items.find(e=>e.start>=shift(week,7) && !inactive(e));
+      if (upcoming) agenda.append(action('Najbliższe zajęcia · '+when(upcoming),()=>{week=monday(upcoming.start);clearTeacher();}));
+    }
+    for (let day=week;day<=last;day=shift(day,1)) {
+      const list=merged.filter(e=>midnight(e.start)===day);
+      if (!list.length) continue;
+      const section=make('section');
+      const heading=make('a',new Date(day).toLocaleDateString('pl-PL',{weekday:'long',day:'numeric',month:'long'}));
+      heading.href=base+'/calendar?date='+isoDay(new Date(day));
+      heading.target='_blank';heading.rel='noopener';
+      section.append(heading);
+      let end=0;
+      const active=list.filter(e=>!inactive(e) && !e.allDay);
+      const overlaps=(a,b)=>a!==b && a.start<b.end && b.start<a.end;
+      for (const item of list) {
+        const row=make('div');
+        row.className='mg-lesson';
+        row.style.borderInlineStartColor=colorFor(item.name);
+        const description=make('div');
+        description.append(make('strong',item.name),make('small',details(item)));
+        if (inactive(item)) row.classList.add('mg-inactive');
+        else if (!item.other && !item.allDay) {
+          if (end && end<item.start) section.append(make('small','Przerwa · '+duration(item.start-end)));
+          if (active.some(e=>!e.other && overlaps(e,item))) description.append(make('b','Kolizja zajęć'));
+          end=Math.max(end,item.end);
+        }
+        if (item.other) {
+          row.classList.add('mg-other');
+          description.prepend(make('small',comparisonName));
+          if (!inactive(item) && !item.allDay && active.some(e=>!e.other && overlaps(e,item)))
+            description.append(make('b','Wspólny termin'));
+        }
+        row.append(make('time',timeRange(item)),description);
+        section.append(row);
+      }
+      agenda.append(section);
+    }
+  }
+  function calendarFile(items) {
+    const escape=value=>value.replace(/\\/g,'\\\\').replace(/\r\n?|\n/g,'\\n').replace(/[;,]/g,'\\$&');
+    const stamp=t=>new Date(t).toISOString().replace(/[-:]/g,'').slice(0,15)+'Z';
+    const day=t=>isoDay(new Date(t)).replaceAll('-','');
+    const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//BetterMeritoGO//Plan 1.8//PL','CALSCALE:GREGORIAN'];
+    for (const e of items.filter(e=>!inactive(e))) {
+      lines.push('BEGIN:VEVENT','UID:'+encodeURIComponent(e.id || e.name+'-'+e.start)+'@bettermeritogo.local','DTSTAMP:'+stamp(Date.now()),
+        e.allDay?'DTSTART;VALUE=DATE:'+day(e.start):'DTSTART:'+stamp(e.start),
+        e.allDay?'DTEND;VALUE=DATE:'+day(shift(midnight(e.end-1),1)):'DTEND:'+stamp(e.end),
+        'SUMMARY:'+escape(e.name),'LOCATION:'+escape(e.online?'Online':e.room),'DESCRIPTION:'+escape(details(e)),'END:VEVENT');
+    }
+    lines.push('END:VCALENDAR');
+    const encoder=new TextEncoder();
+    return lines.map(line=>{
+      let value='',size=0;
+      for (const ch of line) {
+        const bytes=encoder.encode(ch).length;
+        if (size+bytes>75) {value+='\r\n ';size=1;}
+        value+=ch;size+=bytes;
+      }
+      return value;
+    }).join('\r\n')+'\r\n';
+  }
+  function downloadWeek() {
+    const content=calendarFile(weekly(planData().items));
+    const a=make('a');
+    a.href=URL.createObjectURL(new Blob([content],{type:'text/calendar;charset=utf-8'}));
+    a.download='BetterMeritoGO-'+isoDay(new Date(week))+'.ics';
+    a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+  }
+  // The plan keeps its own history. Mail and grades store references only.
+  const center=make('dialog'), feed=make('div'), sourceFilters=make('div'), syncNote=make('small');
+  center.id='mg-center';
+  center.setAttribute('aria-label','Centrum powiadomień');
+  feed.id='mg-feed';
+  sourceFilters.className='mg-sources';
+  const bell=action('Powiadomienia',()=>{
+    center.showModal();
+    renderCenter();
+    feed.scrollTop=0;
+  });
+  bell.id='mg-bell';
+  bell.setAttribute('aria-haspopup','dialog');
+  bar.insertBefore(bell,planButton);
+  bar.append(center);
+  const sources={all:'Wszystkie',mail:'Wiadomości',grades:'Oceny',plan:'Plan'};
+  let source='all',onlyNew=false,logKey='',logMemory=false,log={events:[]};
+  const sourceButtons=Object.entries(sources).map(([key,label])=>{
+    const button=action(label,()=>{source=key;renderCenter();feed.scrollTop=0;});
+    button.value=key;
+    return button;
+  });
+  const only=action('Tylko nowe',()=>{onlyNew=!onlyNew;renderCenter();feed.scrollTop=0;});
+  sourceFilters.append(...sourceButtons,only);
+  const refreshLog=action('Odśwież',()=>{
+    if (!session?.ready || session.paused) return;
+    void privateSync(session,true,true);
+    void checkPlan(true);
+    renderCenter();
+  });
+  const seenAll=action('Oznacz widoczne jako przejrzane',()=>markSeen(visibleEvents()));
+  const heading=make('header'), bottom=make('footer');
+  heading.append(make('strong','Centrum powiadomień'),refreshLog,action('Zamknij',()=>center.close()));
+  bottom.append(seenAll,make('small','Status dotyczy tylko dodatku. Historia z ostatnich 30 dni.'));
+  center.append(heading,sourceFilters,syncNote,feed,bottom);
+  const logSettings=section('Powiadomienia');
+  drawer.insertBefore(logSettings,footer);
+  const monitor=checkbox(logSettings,'monitor','Wykrywaj nowe wiadomości i zmiany ocen');
+  logSettings.append(make('small','Wyłączenie usuwa lokalną historię poczty i ocen bieżącego konta. Plan ma osobne ustawienie.'));
+  function readLog() {
+    const saved=logKey && prefs.monitor && readLocal(logKey,null);
+    log=saved && Array.isArray(saved.events)?saved:{events:[]};
+    log.events=log.events.filter(e=>e && ['mail','grades'].includes(e.kind) && e.at>Date.now()-30*dayMs).slice(0,100);
+    logMemory=false;
+  }
+  function loadLog(s) {
+    logKey='bettermeritogo.notifications.'+s.scope;
+    readLog();
+    if (!prefs.monitor) try {localStorage.removeItem(logKey);} catch {logMemory=true;}
+    renderCenter();
+  }
+  function saveLog() {
+    if (!logKey || !prefs.monitor) return;
+    try {localStorage.setItem(logKey,JSON.stringify(log));logMemory=false;}
+    catch {logMemory=true;}
+  }
+  function recordChanges(kind,started) {
+    if (!logKey || !prefs.monitor) return;
+    if (!logMemory) readLog();
+    const previous=log[kind];
+    if (previous?.at>started) return;
+    const at=Date.now(), added=[];
+    if (kind==='mail') {
+      const known=new Set(Array.isArray(previous?.ids)?previous.ids:[]);
+      const ids=new Set();
+      for (const folder of ['inbox','archive']) for (const row of sets.get(folder)) {
+        if (previous && !known.has(row.pin) && !ids.has(row.pin))
+          added.push({kind,at,pin:row.pin,label:'Nowa wiadomość'});
+        ids.add(row.pin);
+      }
+      log.mail={at,ids:[...ids]};
+    } else {
+      const marks={};
+      for (const row of sets.get('grades')) {
+        const before=previous?.marks?.[row.pin];
+        if (row.gradeHash) marks[row.pin]=row.gradeHash;
+        if (previous && before!==row.gradeHash)
+          added.push({kind,at,pin:row.pin,label:!before?'Nowa ocena':row.gradeHash?'Zmiana ocen':'Usunięto ocenę'});
+      }
+      log.grades={at,marks};
+    }
+    log.events=added.concat(log.events).filter(e=>e.at>at-30*dayMs).slice(0,100);
+    saveLog();
+    notifyDesktop(kind,added.length);
+    renderCenter();
+  }
+  function events() {
+    const planEvents=(snapshot?.history||[]).map(change=>({
+      kind:'plan',at:change.at,seen:change.seen || change.at<=snapshot.seen,change
+    }));
+    return log.events.concat(planEvents).filter(e=>e.at>Date.now()-30*dayMs).sort((a,b)=>b.at-a.at);
+  }
+  function visibleEvents(list=events()) {
+    return list.filter(e=>(source==='all'||e.kind===source) && (!onlyNew || !e.seen));
+  }
+  function markSeen(rows) {
+    let changedPlan=false,changedLog=false;
+    for (const entry of rows) {
+      if (entry.seen) continue;
+      if (entry.kind==='plan') {entry.change.seen=true;changedPlan=true;}
+      else {entry.seen=true;changedLog=true;}
+    }
+    if (changedPlan) persistPlan();
+    if (changedLog) saveLog();
+    renderPlan();
+  }
+  function renderCenter() {
+    const list=events(), count=list.filter(e=>!e.seen).length;
+    bell.textContent='Powiadomienia'+(count?' · '+count:'');
+    bell.classList.toggle('mg-new',count>0);
+    drawBoard();
+    if (!center.open) return;
+    for (const button of sourceButtons) {
+      const key=button.value;
+      const n=list.filter(e=>!e.seen && (key==='all'||key===e.kind)).length;
+      button.textContent=sources[key]+(n?' · '+n:'');
+      button.setAttribute('aria-pressed',String(key===source));
+    }
+    only.setAttribute('aria-pressed',String(onlyNew));
+    refreshLog.disabled=!session?.ready || session.paused || session.busy || session.planBusy;
+    const errors=session?.errors;
+    const stamp=at=>at?new Date(at).toLocaleString('pl-PL',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'oczekiwanie';
+    syncNote.textContent=[session?.busy || session?.planBusy?'Odświeżanie…':'',
+      prefs.monitor?'Poczta · '+(errors?.has('inbox')||errors?.has('archive')?'błąd odczytu':stamp(log.mail?.at)):'Poczta i oceny wyłączone',
+      prefs.monitor?'Oceny · '+(errors?.has('grades')?'błąd odczytu':stamp(log.grades?.at)):'',
+      prefs.tracking?'Plan · '+(planProblem||stamp(snapshot?.updated)):'Plan wyłączony',
+      logMemory||memoryOnly?'Zapis niedostępny · tylko w tej karcie':''].filter(Boolean).join('   /   ');
+    const rows=visibleEvents(list);
+    seenAll.disabled=!rows.some(e=>!e.seen);
+    const lookup=new Map();
+    for (const key of ['archive','inbox','grades']) for (const row of sets.get(key)||[]) lookup.set(row.pin,row);
+    const content=document.createDocumentFragment();
+    if (!rows.length) content.append(make('p',list.length?'Brak powiadomień dla wybranych filtrów.':
+      'Brak zmian. Pierwszy odczyt każdego źródła ustala stan początkowy.'));
+    for (const entry of rows) {
+      const {kind,change,at,seen}=entry;
+      const row=make('section'), details=make('div'), actions=make('div');
+      row.classList.toggle('mg-new',!seen);
+      const item=lookup.get(entry.pin);
+      details.append(make('small',(seen?'':'Nowe · ')+(change?'Zmiana planu':entry.label)+' · '+stamp(at)),
+        make('strong',change?.title || item?.title || sources[kind]),
+        make('p',change?change.when+' · '+change.text:!item?'Pozycja niedostępna w bieżącym indeksie.':
+          kind==='mail'?item.meta:'Aktualne oceny · '+(item.gradeDisplay || 'brak')));
+      if (kind==='mail' && item) actions.append(action('Podgląd',()=>preview(item,[])));
+      if (kind==='grades') {
+        const link=make('a','Oceny ↗');
+        link.href=base+'/study/history';
+        link.target='_blank';
+        link.rel='noopener';
+        actions.append(link);
+      }
+      if (!seen) actions.append(action('Przejrzane',()=>markSeen([entry])));
+      row.append(details,actions);
+      content.append(row);
+    }
+    feed.replaceChildren(content);
+  }
+  // Desktop notices are opt-in. The OS receives only a category and count.
+  const desktop=section('Powiadomienia systemowe');
+  drawer.insertBefore(desktop,searchPrefs);
+  const desktopStatus=make('small');
+  desktopStatus.setAttribute('role','status');
+  const permitted=()=>window.Notification?.permission==='granted';
+  const desktopActive=()=>prefs.desktop && permitted();
+  const switchDesktop=action('Włącz powiadomienia',async()=>{
+    if (prefs.desktop) prefs.desktop=false;
+    else {
+      try {
+        if (!permitted()) await Notification.requestPermission();
+        prefs.desktop=permitted();
+      } catch {desktopStatus.textContent='Przeglądarka nie udostępniła powiadomień.';return;}
+    }
+    savePrefs();
+    paintDesktop();
+  });
+  switchDesktop.id='mg-desktop';
+  const testDesktop=action('Wyślij test',()=>notifyDesktop('test',1));
+  testDesktop.id='mg-test-desktop';
+  const desktopButtons=make('div');
+  desktopButtons.className='mg-desktop-actions';
+  desktopButtons.append(switchDesktop,testDesktop);
+  desktop.append(make('small','Wymaga zgody dla meritogo.pl i otwartej karty z aktywną sesją. W tle sprawdzamy pocztę, oceny i plan. Komunikaty zawierają tylko kategorię i liczbę zmian.'),desktopButtons,desktopStatus);
+  const desktopSources=['mail','grades','plan'].map(key=>checkbox(desktop,'push_'+key,sources[key]));
+  function paintDesktop() {
+    const blocked=window.Notification?.permission==='denied';
+    switchDesktop.disabled=!prefs.desktop && (!window.Notification || blocked);
+    switchDesktop.textContent=prefs.desktop?'Wyłącz powiadomienia':'Włącz powiadomienia';
+    testDesktop.disabled=!desktopActive();
+    desktopStatus.textContent=!window.Notification?'Brak obsługi powiadomień.':blocked?
+      'Zablokowane. Zezwól na powiadomienia w ustawieniach witryny meritogo.pl.':
+      desktopActive()?'Włączone · kliknięcie komunikatu otwiera centrum.':
+      prefs.desktop?'Brak zgody. Wyłącz i włącz ponownie, aby zapytać o dostęp.':'Wyłączone';
+    for (const input of desktopSources) input.checked=prefs[input.id.slice(8)];
+  }
+  function notifyDesktop(kind,count) {
+    const test=kind==='test';
+    if (!count || !desktopActive() || (!test && !prefs['push_'+kind])) return;
+    const owner=session;
+    try {
+      const note=new Notification('BetterMeritoGO',{
+        body:test?'Powiadomienie testowe · połączenie działa.':sources[kind]+' · liczba nowych zdarzeń: '+count,
+        tag:'bettermeritogo-'+owner?.scope+'-'+kind
+      });
+      note.onclick=()=>{
+        note.close();
+        if (owner!==session || !bar.isConnected) return;
+        window.focus();
+        source=test?'all':kind;
+        onlyNew=false;
+        if (!center.open) bell.click();
+        else renderCenter();
+      };
+      note.onerror=()=>{desktopStatus.textContent='Nie udało się wyświetlić powiadomienia. Sprawdź ustawienia przeglądarki i systemu.';};
+      if (test) desktopStatus.textContent='Przekazano test przeglądarce. Sprawdź powiadomienia systemowe.';
+    } catch {desktopStatus.textContent='Nie udało się utworzyć powiadomienia.';}
+  }
+
+  const board=make('section'),cards=make('div'),boardHead=make('div'),dayHeading=make('strong');
+  board.id='mg-board';
+  board.hidden=true;
+  board.setAttribute('aria-label','Mój pulpit');
+  cards.id='mg-cards';
+  boardHead.className='mg-board-head';
+  const customize=section('Mój pulpit');
+  drawer.insertBefore(customize,desktop);
+  const enabledBoard=checkbox(customize,'board','Pokaż mój pulpit');
+  const university=checkbox(customize,'university','Pokaż też kafelki uczelni');
+  const editor=make('div');
+  editor.id='mg-card-editor';
+  customize.append(make('small','Wybierz widoczne kafelki. Strzałki zmieniają kolejność, a szeroki kafelek zajmuje cały wiersz.'),editor);
+  const editBoard=action('Dostosuj pulpit',()=>{
+    prefButton.click();
+    drawer.scrollTop=0;
+    enabledBoard.focus();
+  });
+  const universityButton=action('',()=>{
+    prefs.university=!prefs.university;
+    savePrefs();
+    applyPrefs();
+  });
+  boardHead.append(dayHeading,universityButton,editBoard);
+  board.append(boardHead,cards);
+  bar.append(board);
+  function editCards() {
+    enabledBoard.checked=prefs.board;
+    university.checked=prefs.university;
+    editor.replaceChildren();
+    for (const [i,key] of prefs.order.entries()) {
+      const line=make('div');
+      const visible=control(line,cardNames[key]),wide=control(line,'Szeroki');
+      visible.type=wide.type='checkbox';
+      visible.checked=!prefs.hiddenCards.includes(key);
+      wide.checked=prefs.wide.includes(key);
+      wide.setAttribute('aria-label','Szeroki · '+cardNames[key]);
+      const change=(name,add)=>{
+        prefs[name]=prefs[name].filter(k=>k!==key);
+        if (add) prefs[name].push(key);
+        savePrefs();
+        drawBoard();
+        updateNext();
+      };
+      visible.onchange=()=>change('hiddenCards',!visible.checked);
+      wide.onchange=()=>change('wide',wide.checked);
+      for (const delta of [-1,1]) {
+        const pos=i+delta;
+        const move=action(delta<0?'↑':'↓',()=>{
+          [prefs.order[i],prefs.order[pos]]=[prefs.order[pos],key];
+          savePrefs();
+          editCards();
+          drawBoard();
+          editor.children[pos].querySelector('button:enabled')?.focus();
+        });
+        move.disabled=!prefs.order[pos];
+        move.setAttribute('aria-label',cardNames[key]+(delta<0?' wyżej':' niżej'));
+        line.append(move);
+      }
+      editor.append(line);
+    }
+  }
+  function drawBoard() {
+    if (board.hidden) return;
+    const now=Date.now(), start=midnight(now), end=shift(start,1);
+    const data=planData(), valid=data && start>=data.from && start<data.until;
+    const lessons=valid?data.items.filter(e=>!inactive(e) && e.end>start):[];
+    const today=lessons.filter(e=>e.start<end);
+    const next=lessons.find(e=>e.end>now && !e.allDay);
+    const inbox=sets.get('inbox'), unread=inbox?.filter(m=>!m.read);
+    const pending=events().filter(e=>!e.seen);
+    const date=new Date(now).toLocaleDateString('pl-PL',{weekday:'long',day:'numeric',month:'long'});
+    dayHeading.textContent='Mój pulpit · '+date;
+    universityButton.textContent=prefs.university?'Ukryj kafelki uczelni':'Pokaż kafelki uczelni';
+    const fragment=document.createDocumentFragment();
+    for (const key of prefs.order) {
+      if (prefs.hiddenCards.includes(key)) continue;
+      const card=make('article'), head=make('div');
+      card.dataset.card=key;
+      card.classList.toggle('mg-wide',prefs.wide.includes(key));
+      head.append(make('strong',cardNames[key]));
+      card.append(head);
+      const note=text=>card.append(make('small',text));
+      function line(title,subtitle,fn,url) {
+        const row=fn?action('',fn):make(url?'a':'div');
+        row.className='mg-card-line';
+        if (url) {row.href=url;row.target='_blank';row.rel='noopener';}
+        row.append(make('strong',title));
+        if (subtitle) row.append(make('small',subtitle));
+        card.append(row);
+      }
+      if (key==='day') {
+        head.append(action('Plan zajęć',()=>openPlan(monday(next?.start??now))));
+        const stats=make('div');
+        stats.className='mg-stats';
+        for (const [label,value] of [['Zajęcia dziś',valid?today.length:'…'],['Nieprzeczytane',unread?.length??'…'],
+          ['Nowe oceny i zmiany',pending.filter(e=>e.kind==='grades').length],['Zmiany planu',pending.filter(e=>e.kind==='plan').length]]) {
+          const stat=make('div');
+          stat.append(make('strong',String(value)),make('small',label));
+          stats.append(stat);
+        }
+        card.append(stats);
+        if (next) line((next.start<=now?'Teraz':'Za '+duration(next.start-now))+' · '+next.name,
+          [when(next),details(next)].filter(Boolean).join(' · '),()=>openPlan(monday(next.start)));
+        else note(valid?'Brak kolejnych zajęć w pobranym planie.':'Oczekiwanie na plan zajęć…');
+        if (planProblem) note(planProblem);
+      } else if (key==='agenda') {
+        head.append(action('Cały tydzień',()=>openPlan(monday(now))));
+        if (!today.length) note(!valid?planProblem||'Pobieranie planu…':'Dziś nie masz zaplanowanych zajęć.');
+        for (const lesson of today) line(timeRange(lesson)+' · '+lesson.name,
+          [lesson.end<=now?'Zakończono':lesson.start<=now?'W trakcie':'',details(lesson)].filter(Boolean).join(' · '));
+      } else if (key==='inbox') {
+        head.append(action('Skrzynka',()=>{field.value='';scope.value='inbox';scope.onchange();field.focus();}));
+        if (session?.errors?.has('inbox')) note('Błąd odczytu skrzynki.');
+        else if (!unread?.length) note(inbox?'Brak nieprzeczytanych wiadomości.':'Pobieranie wiadomości…');
+        for (const item of unread?.slice(0,3)||[]) line(item.title,item.sender,()=>preview(item,[]));
+      } else if (key==='changes') {
+        head.append(action('Centrum',()=>{source='all';onlyNew=false;bell.click();}));
+        if (!pending.length) note('Brak nowych powiadomień.');
+        for (const item of pending.slice(0,4)) line(item.label||item.change.title,
+          sources[item.kind]+' · '+dateLabel(item.at)+' · '+clock(item.at),()=>{source=item.kind;onlyNew=true;bell.click();});
+      } else if (key==='saved') {
+        head.append(action('Wszystkie',()=>{field.value='';scope.value='favorites';scope.onchange();field.focus();}));
+        const saved=pins.size?[...pinnedItems()].slice(0,5):[];
+        if (!saved.length) note(pins.size?'Brak zapisanych pozycji w aktualnym indeksie.':'Dodaj wyniki gwiazdką lub własne linki w ustawieniach.');
+        for (const item of saved) line(item.title,'',item.preview!==undefined?()=>preview(item,[]):null,
+          item.preview!==undefined?null:item.external?item.path:base+item.path);
+      }
+      fragment.append(card);
+    }
+    if (!fragment.childNodes.length) fragment.append(make('small','Wybierz kafelki w ustawieniach pulpitu.'));
+    cards.replaceChildren(fragment);
+  }
+  function info(text) { badge.textContent = text; badge.hidden = !text; }
+  info('');
+  function openDb() {
+    return new Promise((resolve,reject) => {
+      const request = indexedDB.open('meritogo-search-v1',1);
+      request.onupgradeneeded = () => request.result.createObjectStore('sections',{keyPath:['scope','path']});
+      request.onerror = () => reject(request.error);
+      request.onblocked = () => reject(Error('blocked'));
+      request.onsuccess = () => {
+        request.result.onversionchange = () => request.result.close();
+        resolve(request.result);
+      };
+    });
+  }
+  function transaction(db,mode,action) {
+    return new Promise((resolve,reject) => {
+      const tx = db.transaction('sections',mode);
+      const req = action(tx.objectStore('sections'));
+      tx.oncomplete = () => resolve(req?.result);
+      tx.onabort = () => reject(tx.error);
+    });
+  }
+  function resetIndex() {
+    if (center.open) center.close();
+    feed.replaceChildren();
+    source='all';
+    onlyNew=false;
+    logKey='';
+    readLog();
+    if (plan.open) plan.close();
+    choices.clear();
+    currentPlan=snapshot=null;
+    planKey=planProblem='';
+    renderCenter();
+    refreshPlan.disabled=false;
+    clearTeacher();
+    session?.controller?.abort();
+    if (drawer.open) drawer.close();
+    bookmarkList.replaceChildren();
+    linkName.value=linkUrl.value=pinKey='';
+    pins.clear();
+    closePreview();
+    resetFilters();
+    sets.clear();
+    mailbox.hidden = true;
+    mailbox.textContent = '';
+    scope.value = 'all';
+    session?.db?.close();
+    session = null;
+    stop();
+    apiDates.clear();
+    loaded.clear();
+    index.clear();
+    for (const [url,title] of Object.entries(routes)) put(url,title);
+    matches = [];
+    previous = undefined;
+    field.value = progress = '';
+    results.replaceChildren();
+    clear.hidden = true;
+    info('');
+    show();
+  }
+  async function identity() {
+    const user = globals()?.$user;
+    if (!user?.getUserData) return null;
+    const data = await Promise.race([user.getUserData(),new Promise(resolve=>setTimeout(resolve,1500))]);
+    const context = data?.activeContext;
+    if (!data?.userId || !context?.id) return null;
+    return JSON.stringify([data.userId,context.id,context.sots?.id,document.documentElement.lang]);
+  }
+  function readableText(text) {
+    return clean(text.replace(/\bUiContents\w+\b/g,' ')
+      .replace(/(?:^|\s)(?=[\w-]{20,}(?:\s|$))(?=[\w-]*\d)(?=[\w-]*[A-Z])(?=[\w-]*[a-z])[\w-]+(?=\s|$)/g,' '));
+  }
+  function restore(row) {
+    put(row.path,row.title,readableText(row.body));
+    for (const [url,label] of row.links) if (apiPath.test(url)) put(url,label);
+    apiDates.set(row.path,row.time);
+    loaded.set(row.path,row.time);
+  }
+  async function digest(value) {
+    return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value)))))
+      .map(n=>n.toString(16).padStart(2,'0')).join('');
+  }
+  async function connect(key) {
+    if (session) resetIndex();
+    const s = session = {key, next:0, paused:false, ready:false};
+    try {
+      s.scope = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key))))
+        .map(n=>n.toString(16).padStart(2,'0')).join('');
+      if (session!==s) return;
+      loadLog(s);
+      planKey='bettermeritogo.plan.'+s.scope;
+      snapshot=storedPlan();
+      renderPlan();
+      pinKey='bettermeritogo.pins.'+s.scope;
+      readPins();
+      revision++;
+      show();
+      const db = await openDb();
+      if (session !== s) { db.close(); return; }
+      s.db = db;
+      const rows = await transaction(db,'readwrite',store=>{
+        const cursor = store.openCursor();
+        cursor.onsuccess = () => {
+          const c = cursor.result;
+          if (!c) return;
+          if (c.value.time < Date.now()-retention) c.delete();
+          c.continue();
+        };
+        return store.getAll(IDBKeyRange.bound([s.scope,''],[s.scope,'\uffff']));
+      });
+      if (session !== s) return;
+      for (const row of rows) if (row.time >= Date.now()-retention && apiPath.test(row.path)) restore(row);
+    } catch {
+      s.db?.close();
+      s.db = null;
+    }
+    if (session !== s) return;
+    s.ready = true;
+    clear.hidden = false;
+    refresh();
+  }
+  // Convert content widgets to plain text without loading embedded resources.
+  function article(path,data) {
+    const chunks = [], links = new Map();
+    const template = document.createElement('template');
+    function visit(value,depth=0) {
+      if (depth>18 || value == null) return;
+      if (typeof value === 'string') {
+        template.innerHTML = value;
+        for (const e of template.content.querySelectorAll('script,style,iframe')) e.remove();
+        for (const e of template.content.querySelectorAll('br,p,li,div,h2,h3')) e.after(' ');
+        chunks.push(template.content.textContent);
+      } else if (Array.isArray(value)) {
+        for (const child of value) visit(child,depth+1);
+      } else if (typeof value === 'object') {
+        if (typeof value.url === 'string' && typeof value.title === 'string') {
+          try {
+            const url = new URL(value.url,base);
+            const target = url.pathname + url.search;
+            if (url.origin === base && apiPath.test(target)) links.set(target,clean(value.title));
+          } catch { /* malformed link */ }
+        }
+        for (const [name,child] of Object.entries(value)) {
+          if (!/^(id|url|src|href|type|path|icon|widget_id|class|style|uuid|color|image|file|token)$/i.test(name)) visit(child,depth+1);
+        }
+      }
+    }
+    visit(data);
+    const body = readableText(chunks.join(' ')).slice(0,100000);
+    if (!body) throw Error('empty');
+    return {path,title:clean(data.title || index.get(path)?.title || path),body,links:[...links],time:Date.now()};
+  }
+  async function fetchSection(s,path) {
+    const match = apiPath.exec(path);
+    const client = globals()?.$api?.contents;
+    if (!match || !client || session !== s || s.paused) return false;
+    let timer;
+    try {
+      const request = path === '/faq' ? client.getFaqList() :
+        path === '/knowledge-base' ? client.getKnowledgeBaseList() :
+        match[1] ? client.getKnowledgeBaseItemCategories(match[1]) :
+        client.getContent(match[2] || match[3]);
+      const data = await Promise.race([request,new Promise((_,reject)=>{
+        timer = setTimeout(()=>reject(Error('timeout')),10000);
+      })]);
+      if (await identity() !== s.key || session !== s || s.paused) return false;
+      const row = article(path,data);
+      restore(row);
+      if (s.db) {
+        try { await transaction(s.db,'readwrite',store=>store.put({...row,scope:s.scope})); }
+        catch { s.db?.close(); s.db = null; }
+      }
+      return session === s;
+    } catch { return false; }
+    finally { clearTimeout(timer); }
+  }
+  async function update(s) {
+    const seen = new Set();
+    let errors = 0;
+    async function worker() {
+      while (session === s && !s.paused && !manual && errors < 3 && !document.hidden) {
+        const path = ['/knowledge-base','/faq',...index.keys()].find(url=>
+          apiPath.test(url) && !seen.has(url) && Date.now()-(apiDates.get(url)||0)>=ttl);
+        if (!path) break;
+        seen.add(path);
+        if (!await fetchSection(s,path)) errors++;
+        if (session !== s || s.paused) return;
+        info('Aktualizacja indeksu · '+apiDates.size+' stron');
+        show();
+      }
+    }
+    await Promise.all([worker(),worker()]);
+    if (session !== s || s.paused) return;
+    s.next = Date.now() + (errors ? 300000 : 60000);
+    drawBoard();
+    info((s.db?'Indeks lokalny':'Indeks w pamięci')+' · '+apiDates.size+' stron'+
+      (errors?' · nie udało się odczytać: '+errors:''));
+  }
+  async function sync() {
+    if (!site || checking || (document.hidden && !desktopActive()) || !bar.isConnected) return;
+    checking = true;
+    try {
+      const key = await identity();
+      if (!bar.isConnected) return;
+      if (!key) {
+        if (session) resetIndex();
+        info('Brak kontekstu API · dostępny odczyt ręczny');
+        return;
+      }
+      if (session?.key !== key) await connect(key);
+      const s = session;
+      if (s?.ready && !s.paused) {void checkPlan();void privateSync(s,false,document.hidden);}
+      if (document.hidden) return;
+      if (s?.ready && !s.paused && !autoJob && !manual && Date.now()>=s.next) {
+        autoJob = update(s).finally(()=>{ autoJob = null; });
+        void autoJob.catch(()=>info("Błąd aktualizacji indeksu"));
+      }
+    } catch { info('Indeks niedostępny · dostępny odczyt ręczny'); }
+    finally { checking = false; }
+  }
+  clear.onclick = async () => {
+    const s = session;
+    if (!s) return;
+    s.paused = true;
+    s.controller?.abort();
+    s.generation = Symbol();
+    s.dates?.clear();
+    stop();
+    try {
+      if (s.db) await transaction(s.db,'readwrite',store=>store.delete(IDBKeyRange.bound([s.scope,''],[s.scope,'\uffff'])));
+      if (s !== session) return;
+      const db = s.db;
+      s.db = null;
+      resetIndex();
+      s.db = db;
+      session = s;
+      if (s.scope) {loadLog(s);planKey='bettermeritogo.plan.'+s.scope; snapshot=storedPlan(); s.planNext=0; pinKey='bettermeritogo.pins.'+s.scope;readPins();revision++;}
+      refresh();
+      info('Indeks wyczyszczony · odświeżanie wstrzymane do ponownego skanowania lub przeładowania');
+    } catch { info('Nie udało się usunąć indeksu'); }
+  };
+  // Only informational pages persist. Never open individual messages or actions.
+  const readable = path => Object.hasOwn(routes,path) ||
+    /^\/(knowledge-base\?category=[\w-]+|page\?id=[\da-f-]{36}|page\/[\w-]+)$/i.test(path);
+  const pending = new Set();
+  function stop() {
+    running = false;
+    for (const cancel of pending) cancel();
+  }
+  function load(path) {
+    const frame = make('iframe');
+    frame.className = 'mg-reader';
+    frame.tabIndex = -1;
+    frame.inert = true;
+    frame.setAttribute('aria-hidden','true');
+    return new Promise(resolve => {
+      let last, stableSince;
+      const finish = ok => {
+        clearInterval(timer);
+        clearTimeout(deadline);
+        pending.delete(cancel);
+        frame.remove();
+        resolve(ok);
+      };
+      const cancel = () => finish(false);
+      pending.add(cancel);
+      const deadline = setTimeout(cancel,12000);
+      const timer = setInterval(() => {
+        const doc = frame.contentDocument;
+        if (!doc || doc.location.pathname + doc.location.search !== path) return;
+        const main = doc.querySelector('main');
+        if (!main?.querySelector('h1') || main.querySelector('[aria-busy=true],.v-skeleton-loader__bone,.v-progress-linear--active:has(.v-progress-linear__indeterminate)')) {
+          last = undefined;
+          return;
+        }
+        // textContent avoids forcing layout during the stability check.
+        const value = main.textContent;
+        if (value !== last) { last = value; stableSince = Date.now(); return; }
+        if (Date.now() - stableSince < 400) return;
+        capture(doc,path);
+        loaded.set(path,Date.now());
+        finish(true);
+      },100);
+      frame.src = base + path;
+      document.body.append(frame);
+    });
+  }
+  scan.onclick = async event => {
+    if (running) { stop(); return; }
+    running = manual = true;
+    if (session) {
+      session.paused = false;
+      void checkPlan(event.shiftKey);
+      void privateSync(session,event.shiftKey);
+    }
+    scan.textContent = 'Zatrzymaj';
+    if (autoJob) await autoJob;
+    if (event.shiftKey) loaded.clear();
+    const seen = new Set([location.pathname+location.search]);
+    const fresh = new Set([...loaded].filter(([url,time])=>Date.now()-time < (apiDates.has(url)?ttl:600000)).map(([url])=>url));
+    let ok = 0, failed = 0;
+    async function worker() {
+      while (running && (ok || failed < 3)) {
+        const queue = [...index.keys()].filter(path => !seen.has(path) && !fresh.has(path) && readable(path) && !path.startsWith('/messages/'));
+        if (!queue.length) return;
+        const terms = fold(field.value).match(/\S+/g) || [];
+        const path = (terms.length && queue.find(url=>terms.every(term=>index.get(url).key.includes(term)))) ||
+          queue.find(url=>url==='/knowledge-base' || url==='/faq') || queue[0];
+        seen.add(path);
+        progress = 'Odczytano: '+ok+' · w kolejce: '+(queue.length-1)+' · z pamięci: '+fresh.size;
+        show();
+        const direct = session?.ready && apiPath.test(path) && await fetchSection(session,path);
+        if (!running) break;
+        if (direct || await load(path)) ok++;
+        else if (running) failed++;
+      }
+    }
+    await Promise.all([worker(),worker()]);
+    progress = (running ? 'Odczytano stron: ' : 'Zatrzymano · odczytano stron: ') + ok + ' · z pamięci: '+fresh.size + (failed ? ' · nie udało się: '+failed : '');
+    running = false;
+    manual = false;
+    scan.textContent = 'Przeszukaj podstrony';
+    show();
+  };
+  scan.title = 'Shift + kliknięcie odświeża również strony z pamięci';
+  field.oninput = () => {collapsed=false;show();};
+  field.onkeydown = e => {
+    if (e.key === 'Escape') { e.preventDefault(); resetFilters(); field.value = ''; scope.value = 'all'; revision++; show(); }
+    if (!e.isComposing && e.key === 'Enter' && results.firstChild) { e.preventDefault();
+      if (collapsed) {collapsed=false;paintResults();return;}
+      const first = results.firstElementChild;
+      first.querySelector('a,.mg-message')?.click(); }
+  };
+  toggle.onclick = () => { prefs.original=!original; savePrefs(); applyPrefs(); };
+  let path;
+  function refresh() {
+    const main = document.querySelector('main');
+    const grid = main?.querySelector('.grid__container .vue-grid-layout');
+    const anchor = grid || main?.querySelector('h1');
+    const current = location.pathname + location.search;
+    if (document.querySelector('input[type=password]') || /^\/(login|logout)(\/|$)/.test(location.pathname)) {
+      resetIndex();
+      bar.remove();
+      return;
+    }
+    if (!anchor || (site && !document.querySelector('a[href*="/messages/inbox"],a[href*="/knowledge-base"]'))) {
+      bar.remove();
+      return;
+    }
+    const moved = current !== path || !bar.isConnected;
+    if (moved) {
+      if (center.open) center.close();
+      if (plan.open) plan.close();
+      recording=false; paintKey(); closePreview(); resetFilters();
+      if (drawer.open) drawer.close();
+      path=current;
+      collapsed=prefs.foldResults;
+      field.value='';
+      scope.value=site ? (prefs.start==='last'?prefs.last:prefs.start) : 'all';
+      sort.value=prefs.sorts[scope.value] || 'rank';
+      revision++;
+    }
+    if (grid ? grid.previousElementSibling !== bar : anchor.nextElementSibling !== bar) {
+      if (grid) grid.before(bar);
+      else anchor.after(bar);
+    }
+    const tiles = [...(grid?.children || [])].filter(el=>el.querySelector('.dashboard-widget__container'));
+    const editing = tiles.some(el=>!el.classList.contains('dashboard__tile--closed'));
+    const active = !original && !editing && tiles.length>0;
+    board.hidden=!site || !prefs.board || original || editing || (!grid && location.pathname!=='/');
+    grid?.classList.toggle('mg-university-hidden',!board.hidden && !prefs.university);
+    drawBoard();
+    updateNext();
+    grid?.classList.toggle('mg-grid',active);
+    toggle.hidden = !tiles.length || editing;
+    toggle.textContent = active ? 'Oryginalny układ' : 'Czytelny układ';
+    scan.hidden = !site;
+    for (const tile of tiles) {
+      const title = tile.querySelector('h2')?.textContent.trim();
+      tile.dataset.mgOrder = String(['Plan zajęć','Wiadomości','Ważne terminy'].indexOf(title)+1);
+    }
+    capture(document,site ? current : '/');
+    if (moved) void sync();
+    show();
+  }
+  let timer;
+  new MutationObserver(changes => {
+    if (timer || !changes.some(c=>!bar.contains(c.target) &&
+      !(c.target === document.body && [...c.addedNodes,...c.removedNodes].every(n=>n.classList?.contains('mg-reader'))) &&
+      (c.type !== 'attributes' || c.target.matches('.vue-grid-item')))) return;
+    timer = setTimeout(()=>{timer = null; refresh();},300);
+  }).observe(document.body,{subtree:true,childList:true,characterData:true,attributeFilter:['class']});
+  if (site) {
+    setInterval(sync,30000);
+    setInterval(()=>{updateNext();if (!document.hidden && !board.contains(document.activeElement)) drawBoard();},30000);
+    document.addEventListener('visibilitychange',sync);
+    window.addEventListener('pageshow',sync);
+  }
+  applyPrefs();
+})();

@@ -1,0 +1,37 @@
+# BetterMeritoGO
+
+**English** · [Polski](README.pl.md)
+
+BetterMeritoGO is an unofficial browser extension for [MeritoGO](https://meritogo.pl/). Search your inbox and university resources, check your next class and see what changed since your last visit. The interface is in Polish.
+
+**A Chrome Web Store release is planned.** For now, install the extension from this repository.
+
+## What you can do
+
+| Feature | How it helps |
+| --- | --- |
+| Dashboard | Choose which cards to show, reorder them and see today's classes, unread mail and recent changes at a glance. |
+| Search | Press **Alt + K** to search messages, lecturers, contacts, grades, classes, FAQs and knowledge base articles. Skip Polish accents or enable typo tolerance. |
+| Mail | Filter your inbox and archive by date, priority or read status. Preview text without marking the message as read. |
+| Timetable | Browse this week and the next four, spot gaps and overlaps, compare a lecturer's schedule and export the displayed week as an ICS file. |
+| Notifications | Review new messages, grade updates and timetable changes in one place. Optional desktop alerts work while a signed-in portal tab stays open. |
+| Favorites | Star results or add your own HTTPS links for quick access from the dashboard. |
+
+## Installation
+
+1. [Download the source ZIP](https://github.com/Adiker/BetterMeritoGO/archive/refs/heads/main.zip) and extract it to a folder you can keep.
+2. Open `chrome://extensions/` in Chrome or `brave://extensions/` in Brave. Enable **Developer mode**.
+3. Click **Load unpacked** and select the extracted **`extension/`** folder containing `manifest.json`.
+4. Open or reload [MeritoGO](https://meritogo.pl/) and sign in. Choose **Dostosuj pulpit** to arrange your dashboard.
+
+To update, replace the files in the same folder, reload the extension and refresh the portal tab. If you use the [userscript](meritogo.user.js) instead, your manager must allow page-context execution. Enable only one version at a time.
+
+## Data and privacy
+
+BetterMeritoGO uses your existing portal session. Some data, including favorites and timetable history, can remain in the browser after sign-out and is accessible to scripts on meritogo.pl. On a shared computer, clear the site's data when finished. See [Privacy](PRIVACY.md) for storage details and controls.
+
+## Contributing
+
+Issues and pull requests are welcome. Please use fictional examples in reports. See the [contribution guide](CONTRIBUTING.md) for local setup and tests.
+
+[Architecture](ARCHITECTURE.md) · [Detailed guide in Polish](docs/guide.pl.md) · [GPL-3.0-only](LICENSE)

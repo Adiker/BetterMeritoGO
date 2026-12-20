@@ -1,0 +1,37 @@
+# BetterMeritoGO
+
+[English](README.md) · **Polski**
+
+BetterMeritoGO to nieoficjalny dodatek do przeglądarki dla użytkowników [MeritoGO](https://meritogo.pl/). Pozwala przeszukać pocztę i materiały uczelni, sprawdzić najbliższe zajęcia i zobaczyć, co zmieniło się od ostatniej wizyty. Interfejs jest po polsku.
+
+**Planujemy publikację w Chrome Web Store.** Na razie dodatek można zainstalować z tego repozytorium.
+
+## Co potrafi dodatek?
+
+| Funkcja | Możliwości |
+| --- | --- |
+| Pulpit | Wybierz kafelki i ustaw ich kolejność. Zobacz dzisiejsze zajęcia, nieprzeczytane wiadomości i ostatnie zmiany. |
+| Wyszukiwarka | Naciśnij **Alt + K**, aby przeszukać pocztę, wykładowców, kontakty, oceny, plan, FAQ i bazę wiedzy. Możesz pominąć polskie znaki i włączyć obsługę literówek. |
+| Poczta | Filtruj odebrane i archiwum według daty, pilności lub stanu odczytu. Podgląd tekstu pozostawia wiadomość nieprzeczytaną. |
+| Plan zajęć | Przeglądaj bieżący tydzień i cztery kolejne. Sprawdzaj okienka i kolizje, porównuj plan z kalendarzem wykładowcy i pobieraj wybrany tydzień jako plik ICS. |
+| Powiadomienia | Śledź nowe wiadomości, oceny i zmiany w planie. Opcjonalne powiadomienia systemowe wymagają otwartej karty portalu i aktywnej sesji. |
+| Ulubione | Oznaczaj wyniki gwiazdką i dodawaj własne linki HTTPS, aby mieć je pod ręką na pulpicie. |
+
+## Instalacja
+
+1. [Pobierz archiwum ZIP](https://github.com/Adiker/BetterMeritoGO/archive/refs/heads/main.zip) i rozpakuj je w miejscu, w którym możesz zostawić pliki.
+2. Otwórz `chrome://extensions/` w Chrome lub `brave://extensions/` w Brave. Włącz **Tryb dewelopera**.
+3. Kliknij **Załaduj rozpakowane** i wskaż wypakowany katalog **`extension/`** zawierający plik `manifest.json`.
+4. Otwórz lub odśwież [MeritoGO](https://meritogo.pl/) i zaloguj się. Wybierz **Dostosuj pulpit**, aby ułożyć kafelki.
+
+Przy aktualizacji podmień pliki w tym samym katalogu, przeładuj rozszerzenie i odśwież kartę portalu. Jeśli korzystasz z [wersji skryptowej](meritogo.user.js), menedżer skryptów musi umożliwiać wykonanie kodu w kontekście strony. Używaj tylko jednej wersji naraz.
+
+## Dane i prywatność
+
+Dodatek korzysta z Twojej sesji w portalu. Część danych, w tym ulubione i historia planu, może pozostać w przeglądarce po wylogowaniu. Skrypty witryny meritogo.pl mają do nich dostęp. Na współdzielonym komputerze po zakończeniu pracy wyczyść dane witryny. [Opis prywatności](PRIVACY.md) wyjaśnia, co zapisuje dodatek i jak to usunąć.
+
+## Współpraca
+
+Zgłoszenia w Issues i pull requesty są mile widziane. W przykładach używaj fikcyjnych danych. [Poradnik dla współtwórców](CONTRIBUTING.md) opisuje konfigurację środowiska i testy.
+
+[Instrukcja obsługi](docs/guide.pl.md) · [Architektura](ARCHITECTURE.md) · [GPL-3.0-only](LICENSE)

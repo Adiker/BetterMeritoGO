@@ -1,0 +1,29 @@
+# BetterMeritoGO privacy notice
+
+BetterMeritoGO runs in the page context of https://meritogo.pl/. It uses the portal's existing signed-in session and API client to populate search, dashboard cards, the timetable and change history. The extension has no developer-operated backend, analytics or advertising.
+
+## What leaves the tab
+
+- Opening the portal can trigger requests for content, mail, contacts, lecturers, study records and timetable data. A manual scan may load additional portal pages in hidden frames. The portal handles these requests just as it handles other visits.
+- Opening a result or a custom favorite navigates to its destination. Avoid saving links containing credentials, private tokens or temporary access grants.
+- Desktop alerts are off by default. Enabling them requests notification permission for the entire site. The browser and operating system receive a category and count, which may appear on the lock screen. With permission and alerts enabled, a signed-in background tab can continue checking for changes. Closing all portal tabs stops checks.
+- Exporting a week downloads an ICS copy of your schedule. You control where you save or import it.
+
+## What stays in the browser
+
+| Location | Data and lifetime |
+| --- | --- |
+| Tab memory | Search terms, filters, message previews, lecturer and contact results, grade values and scanned page text. Reloading discards this working set. The portal can supply it again. |
+| Site IndexedDB | The `meritogo-search-v1` index stores informational page titles, text, links and timestamps. Entries older than 24 hours are pruned when the index opens. |
+| Site localStorage, shared across accounts | Preferences including the keyboard shortcut, dashboard layout and sorting persist across visits. |
+| Site localStorage, scoped by account, study context and language | Favorite references, custom link names and URLs, timetable snapshots including rooms and lecturer names, message IDs, grade comparison hashes and change metadata including review status. Tracking uses a baseline and keeps up to 100 mail and grade events combined and 100 schedule changes over a 30-day window, trimmed during processing. |
+
+The extension does not encrypt these stores. Scripts running on the same origin can access them. Signing out or removing the extension can leave site data behind.
+
+## Your controls
+
+- **Narzędzia → Wyczyść indeks** clears the current search index and pauses automatic refresh in that tab until a manual scan or reload. Favorites, settings and tracking records remain.
+- In **Ustawienia**, remove favorites, disable mail and grade monitoring or clear and disable timetable tracking. Disabling desktop alerts separately stops system notifications. Revoke the site's permission in the browser if desired.
+- To remove all stored extension data, close portal tabs and clear site data for meritogo.pl in your browser. This may also sign you out and remove portal preferences. Delete downloaded calendars and imported events separately.
+
+For questions, open a [GitHub issue](https://github.com/Adiker/BetterMeritoGO/issues) using fictional data. Keep personal details and account information out of public reports.

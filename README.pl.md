@@ -12,7 +12,7 @@ BetterMeritoGO to nieoficjalny dodatek do przeglądarki dla użytkowników [Meri
 | --- | --- |
 | Pulpit | Wybierz kafelki i ustaw ich kolejność. Zobacz dzisiejsze zajęcia, nieprzeczytane wiadomości i ostatnie zmiany. |
 | Wyszukiwarka | Naciśnij **Alt + K**, aby przeszukać pocztę, wykładowców, kontakty, oceny, plan, FAQ i bazę wiedzy. Możesz pominąć polskie znaki i włączyć obsługę literówek. |
-| Poczta | Filtruj odebrane i archiwum według daty, pilności lub stanu odczytu. Podgląd tekstu pozostawia wiadomość nieprzeczytaną. |
+| Poczta | Filtruj odebrane i archiwum według daty, pilności lub stanu odczytu. Sam podgląd nie zmienia statusu. Ctrl + kliknięcie zaznacza lub odznacza wiadomość bez otwierania podglądu. Kliknij pierwszą i ostatnią wiadomość z wciśniętym klawiszem Shift, aby zaznaczyć lub odznaczyć zakres. Aby odznaczyć zakres, zacznij od zaznaczonej wiadomości. Aby odwrócić zaznaczenie w zakresie, przytrzymaj Ctrl+Shift podczas obu kliknięć. Ctrl+A na liście wyników zaznacza wszystkie pasujące wiadomości ze wszystkich stron. Możesz też je odznaczyć lub odwrócić zaznaczenie. Zmieniaj status pojedynczej wiadomości, zaznaczonych wiadomości lub całej pobranej poczty. |
 | Plan zajęć | Przeglądaj bieżący tydzień i cztery kolejne. Sprawdzaj okienka i kolizje, porównuj plan z kalendarzem wykładowcy i pobieraj wybrany tydzień jako plik ICS. |
 | Powiadomienia | Śledź nowe wiadomości, oceny i zmiany w planie. Opcjonalne powiadomienia systemowe wymagają otwartej karty portalu i aktywnej sesji. |
 | Ulubione | Oznaczaj wyniki gwiazdką i dodawaj własne linki HTTPS, aby mieć je pod ręką na pulpicie. |

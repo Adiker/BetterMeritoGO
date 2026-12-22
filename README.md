@@ -12,7 +12,7 @@ BetterMeritoGO is an unofficial browser extension for [MeritoGO](https://meritog
 | --- | --- |
 | Dashboard | Choose which cards to show, reorder them and see today's classes, unread mail and recent changes at a glance. |
 | Search | Press **Alt + K** to search messages, lecturers, contacts, grades, classes, FAQs and knowledge base articles. Skip Polish accents or enable typo tolerance. |
-| Mail | Filter your inbox and archive by date, priority or read status. Preview text without marking the message as read. |
+| Mail | Filter your inbox and archive by date, priority or read status. Previewing leaves the read status unchanged. Ctrl-click a message to toggle its selection without opening the preview. Shift-click the first and last message to select or deselect a range. Start on a checked message to deselect. Hold Ctrl+Shift for both clicks to invert the range. Press Ctrl+A in the results to select all matching messages across pages. You can also deselect them or invert the selection. Mark a single message, your selection or all indexed mail as read or unread. |
 | Timetable | Browse this week and the next four, spot gaps and overlaps, compare a lecturer's schedule and export the displayed week as an ICS file. |
 | Notifications | Review new messages, grade updates and timetable changes in one place. Optional desktop alerts work while a signed-in portal tab stays open. |
 | Favorites | Star results or add your own HTTPS links for quick access from the dashboard. |

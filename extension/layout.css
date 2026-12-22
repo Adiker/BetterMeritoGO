@@ -138,10 +138,17 @@ html[data-darkreader-mode]:not([data-darkreader-scheme="light"]) #mg-tools #mg-s
 }
 #mg-preview[open] {display:flex;flex-direction:column;gap:12px}
 #mg-preview::backdrop {background:#05172eb0}
-#mg-preview > div {display:flex;justify-content:space-between;align-items:center;gap:10px}
+#mg-preview > div {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px}
 #mg-preview h2 {font:700 21px/1.3 system-ui}
 #mg-preview article {overflow:auto;white-space:pre-wrap;line-height:1.65;font-size:16px;padding:14px 6px 14px 0;border-block:1px solid #8997aa60}
-#mg-preview a {color:#0654ad;text-decoration:underline;align-self:start}
+#mg-preview a {color:#0654ad;text-decoration:underline}
+#mg-tools :is(#mg-mark-read,#mg-mark-unread) {background:#15569c;color:white;max-width:100%}
+#mg-tools :is(#mg-mark-read,#mg-mark-unread):disabled {opacity:.7;cursor:progress}
+#mg-tools .mg-read-all {display:flex;flex-wrap:wrap;gap:6px 10px;max-width:100%;margin-block:6px}
+#mg-tools .mg-read-all button {max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#mg-tools .mg-read-all button:disabled {opacity:.65;cursor:default}
+#mg-tools .mg-read-all small {flex-basis:100%;line-height:1.4}
+#mg-preview small:empty {display:none}
 html[data-darkreader-mode]:not([data-darkreader-scheme="light"]) #mg-tools :is(#mg-preview,#mg-options select,#mg-options input,#mg-options button) {
   color-scheme:dark; background:#1a222e!important;color:#edf4ff!important;border-color:#53657c!important;
 }
@@ -231,6 +238,18 @@ html[data-darkreader-mode]:not([data-darkreader-scheme="light"]) #mg-tools {
   display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;
   background:var(--mg-surface);border-bottom:1px solid var(--mg-line);
 }
+#mg-tools #mg-selection {
+  display:flex;flex:1 0 100%;min-width:0;box-sizing:border-box;align-items:center;
+  gap:8px;flex-wrap:wrap;padding:10px;border-radius:12px;background:var(--mg-tint);
+}
+#mg-tools #mg-selection button {max-width:100%;padding:8px 10px;font-size:14px;white-space:normal}
+#mg-tools #mg-selection button:disabled {opacity:.6;cursor:default}
+#mg-selection small:empty {display:none}
+#mg-tools #mg-results .mg-result:has(.mg-select-mail) {grid-template-columns:auto minmax(0,1fr) auto}
+#mg-tools #mg-results input.mg-select-mail {
+  width:19px;height:19px;margin:10px 0 10px 12px;padding:0;cursor:pointer;accent-color:var(--mg-action);
+}
+#mg-tools #mg-results .mg-result:has(.mg-select-mail:checked) {background:var(--mg-tint);box-shadow:inset 3px 0 var(--mg-action)}
 #mg-tools #mg-results .mg-result:is(:hover,:focus-within) {background:var(--mg-soft)}
 #mg-tools #mg-results .mg-result > :is(a,.mg-person,.mg-message) {
   min-width:0;background:transparent!important;border:0!important;
@@ -445,12 +464,14 @@ html[data-darkreader-mode] #mg-agenda .mg-lesson b {color:#ffb791!important}
 
 #mg-result-header {flex:1 0 100%;min-width:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 #mg-tools #mg-result-header output {flex:1 1 120px}
-#mg-tools #mg-collapse {
+#mg-tools #mg-result-header button {
   display:inline-flex;align-items:center;gap:9px;padding:7px 12px;
   color:var(--mg-action)!important;background:var(--mg-soft)!important;
   border:1px solid var(--mg-line)!important;font:600 14px/1.4 system-ui;
+  max-width:100%;white-space:normal;overflow-wrap:anywhere;
 }
-#mg-tools #mg-collapse:hover {background:var(--mg-tint)!important}
+#mg-tools #mg-result-header button:disabled {opacity:.65;cursor:default}
+#mg-tools #mg-result-header button:enabled:hover {background:var(--mg-tint)!important}
 #mg-collapse::after {
   content:"";width:7px;height:7px;border-right:2px solid currentColor;
   border-bottom:2px solid currentColor;transform:translateY(-2px) rotate(45deg);

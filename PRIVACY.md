@@ -5,6 +5,7 @@ BetterMeritoGO runs in the page context of https://meritogo.pl/. It uses the por
 ## What leaves the tab
 
 - Opening the portal can trigger requests for content, mail, contacts, lecturers, study records and timetable data. A manual scan may load additional portal pages in hidden frames. The portal handles these requests just as it handles other visits.
+- Previewing mail leaves its read status unchanged. Choosing **Oznacz jako przeczytaną** or **Oznacz jako nieprzeczytaną** sends the selected message ID and requested read status to MeritoGO through the signed-in portal client. Bulk actions send the requested status and only the message IDs that need a change in one request. Selection actions include checked messages even when hidden by filters. Whole-mailbox actions cover all indexed messages in the inbox and archive. MeritoGO stores the new status. Clearing the local index does not undo this action.
 - Opening a result or a custom favorite navigates to its destination. Avoid saving links containing credentials, private tokens or temporary access grants.
 - Desktop alerts are off by default. Enabling them requests notification permission for the entire site. The browser and operating system receive a category and count, which may appear on the lock screen. With permission and alerts enabled, a signed-in background tab can continue checking for changes. Closing all portal tabs stops checks.
 - Exporting a week downloads an ICS copy of your schedule. You control where you save or import it.
@@ -13,7 +14,7 @@ BetterMeritoGO runs in the page context of https://meritogo.pl/. It uses the por
 
 | Location | Data and lifetime |
 | --- | --- |
-| Tab memory | Search terms, filters, message previews, lecturer and contact results, grade values and scanned page text. Reloading discards this working set. The portal can supply it again. |
+| Tab memory | Search terms, filters, selected message IDs, message previews, lecturer and contact results, grade values and scanned page text. Reloading discards this working set. The portal can supply it again. |
 | Site IndexedDB | The `meritogo-search-v1` index stores informational page titles, text, links and timestamps. Entries older than 24 hours are pruned when the index opens. |
 | Site localStorage, shared across accounts | Preferences including the keyboard shortcut, dashboard layout and sorting persist across visits. |
 | Site localStorage, scoped by account, study context and language | Favorite references, custom link names and URLs, timetable snapshots including rooms and lecturer names, message IDs, grade comparison hashes and change metadata including review status. Tracking uses a baseline and keeps up to 100 mail and grade events combined and 100 schedule changes over a 30-day window, trimmed during processing. |

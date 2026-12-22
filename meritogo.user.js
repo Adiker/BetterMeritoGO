@@ -149,10 +149,17 @@ html[data-darkreader-mode]:not([data-darkreader-scheme="light"]) #mg-tools #mg-s
 }
 #mg-preview[open] {display:flex;flex-direction:column;gap:12px}
 #mg-preview::backdrop {background:#05172eb0}
-#mg-preview > div {display:flex;justify-content:space-between;align-items:center;gap:10px}
+#mg-preview > div {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px}
 #mg-preview h2 {font:700 21px/1.3 system-ui}
 #mg-preview article {overflow:auto;white-space:pre-wrap;line-height:1.65;font-size:16px;padding:14px 6px 14px 0;border-block:1px solid #8997aa60}
-#mg-preview a {color:#0654ad;text-decoration:underline;align-self:start}
+#mg-preview a {color:#0654ad;text-decoration:underline}
+#mg-tools :is(#mg-mark-read,#mg-mark-unread) {background:#15569c;color:white;max-width:100%}
+#mg-tools :is(#mg-mark-read,#mg-mark-unread):disabled {opacity:.7;cursor:progress}
+#mg-tools .mg-read-all {display:flex;flex-wrap:wrap;gap:6px 10px;max-width:100%;margin-block:6px}
+#mg-tools .mg-read-all button {max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#mg-tools .mg-read-all button:disabled {opacity:.65;cursor:default}
+#mg-tools .mg-read-all small {flex-basis:100%;line-height:1.4}
+#mg-preview small:empty {display:none}
 html[data-darkreader-mode]:not([data-darkreader-scheme="light"]) #mg-tools :is(#mg-preview,#mg-options select,#mg-options input,#mg-options button) {
   color-scheme:dark; background:#1a222e!important;color:#edf4ff!important;border-color:#53657c!important;
 }
@@ -242,6 +249,18 @@ html[data-darkreader-mode]:not([data-darkreader-scheme="light"]) #mg-tools {
   display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;
   background:var(--mg-surface);border-bottom:1px solid var(--mg-line);
 }
+#mg-tools #mg-selection {
+  display:flex;flex:1 0 100%;min-width:0;box-sizing:border-box;align-items:center;
+  gap:8px;flex-wrap:wrap;padding:10px;border-radius:12px;background:var(--mg-tint);
+}
+#mg-tools #mg-selection button {max-width:100%;padding:8px 10px;font-size:14px;white-space:normal}
+#mg-tools #mg-selection button:disabled {opacity:.6;cursor:default}
+#mg-selection small:empty {display:none}
+#mg-tools #mg-results .mg-result:has(.mg-select-mail) {grid-template-columns:auto minmax(0,1fr) auto}
+#mg-tools #mg-results input.mg-select-mail {
+  width:19px;height:19px;margin:10px 0 10px 12px;padding:0;cursor:pointer;accent-color:var(--mg-action);
+}
+#mg-tools #mg-results .mg-result:has(.mg-select-mail:checked) {background:var(--mg-tint);box-shadow:inset 3px 0 var(--mg-action)}
 #mg-tools #mg-results .mg-result:is(:hover,:focus-within) {background:var(--mg-soft)}
 #mg-tools #mg-results .mg-result > :is(a,.mg-person,.mg-message) {
   min-width:0;background:transparent!important;border:0!important;
@@ -456,12 +475,14 @@ html[data-darkreader-mode] #mg-agenda .mg-lesson b {color:#ffb791!important}
 
 #mg-result-header {flex:1 0 100%;min-width:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 #mg-tools #mg-result-header output {flex:1 1 120px}
-#mg-tools #mg-collapse {
+#mg-tools #mg-result-header button {
   display:inline-flex;align-items:center;gap:9px;padding:7px 12px;
   color:var(--mg-action)!important;background:var(--mg-soft)!important;
   border:1px solid var(--mg-line)!important;font:600 14px/1.4 system-ui;
+  max-width:100%;white-space:normal;overflow-wrap:anywhere;
 }
-#mg-tools #mg-collapse:hover {background:var(--mg-tint)!important}
+#mg-tools #mg-result-header button:disabled {opacity:.65;cursor:default}
+#mg-tools #mg-result-header button:enabled:hover {background:var(--mg-tint)!important}
 #mg-collapse::after {
   content:"";width:7px;height:7px;border-right:2px solid currentColor;
   border-bottom:2px solid currentColor;transform:translateY(-2px) rotate(45deg);
@@ -500,7 +521,17 @@ document.head.append(style);
   const resultHeader=make('div'), foldResults=make('button');
   resultHeader.id='mg-result-header';
   foldResults.id='mg-collapse';
-  resultHeader.append(status,foldResults);
+  const selectMatches=make('button'), deselectMatches=make('button');
+  selectMatches.id='mg-select-matches';
+  selectMatches.setAttribute('aria-keyshortcuts','Control+A');
+  selectMatches.title='Ctrl+A · Dodaj do zaznaczenia także wiadomości poza widoczną stroną. Wcześniejsze zaznaczenia pozostaną.';
+  deselectMatches.id='mg-deselect-matches';
+  deselectMatches.title='Odznacz pasujące wiadomości ze wszystkich stron. Pozostałe zaznaczenia pozostaną bez zmian.';
+  const invertMatches=make('button');
+  invertMatches.id='mg-invert-matches';
+  invertMatches.title='Odwróć zaznaczenie pasujących wiadomości na wszystkich stronach wyników. Pozostałe zaznaczenia pozostaną bez zmian.';
+  selectMatches.hidden=deselectMatches.hidden=invertMatches.hidden=true;
+  resultHeader.append(status,selectMatches,deselectMatches,invertMatches,foldResults);
   const results = make('div');
   results.id = 'mg-results';
   field.setAttribute('aria-controls',results.id);
@@ -508,7 +539,10 @@ document.head.append(style);
   let collapsed=false;
   function paintResults() {
     const expanded=matches.length>0 && !collapsed;
-    results.hidden=!expanded;
+    if (results.hidden===expanded) {
+      results.hidden=!expanded;
+      updateSelection(session);
+    }
     foldResults.hidden=!matches.length;
     foldResults.setAttribute('aria-expanded',String(expanded));
     const label=collapsed?'Rozwiń wyniki':'Zwiń wyniki';
@@ -595,15 +629,20 @@ document.head.append(style);
     const content = plainText(m.content);
     const row = record(url+'?message-id='+encodeURIComponent(m.id),m.title || '(bez tematu)',content,meta);
     row.preview = content;
-    row.read = m.read===true || m.read===1 || m.read==='1';
+    row.messageId = m.id;
+    row.mailMeta = meta;
+    setRead(row,m.read===true || m.read===1 || m.read==='1');
     row.urgent = important;
     row.day = date;
     row.sender = sender;
     row.pin='message:'+m.id;
-    row.meta = meta+' · '+(row.read?'Przeczytana':'Nieprzeczytana');
     row.text += ' '+date;
     row.time = Date.parse(m.sentAt) || 0;
     return row;
+  }
+  function setRead(row,read) {
+    row.read = read;
+    row.meta = row.mailMeta+' · '+(read?'Przeczytana':'Nieprzeczytana');
   }
   async function limited(promise,controller) {
     let timer;
@@ -709,11 +748,14 @@ document.head.append(style);
   async function privateSync(s,force=false,alertsOnly=false) {
     if (s.busy || !globals()?.$api || s.paused || session!==s) return;
     s.busy = true;
+    s.readDuringSync = new Map();
     const generation = s.generation;
     s.errors ??= new Set();
     s.dates ??= new Map();
     const started=Date.now();
     const mailDue=force || Object.keys(folders).some(k=>started>=(s.dates.get(k)||0));
+    s.loadingMail=mailDue;
+    if (mailDue) updateReadAll();
     const modules=alertsOnly?['inbox','archive','grades']:['inbox','archive','contacts','people','grades'];
     try {
       for (const kind of modules) {
@@ -723,6 +765,10 @@ document.head.append(style);
         try {
           const rows = folders[kind] ? await readFolder(s,kind) : await privateModule(kind);
           if (session!==s || s.paused || await identity()!==s.key || session!==s || s.paused || s.generation!==generation) break;
+          // An older folder response must not undo a confirmed status change.
+          if (folders[kind] && s.readDuringSync.size) {
+            for (const row of rows) if (s.readDuringSync.has(row.pin)) setRead(row,s.readDuringSync.get(row.pin));
+          }
           sets.set(kind,rows);
           s.errors.delete(kind);
           if (kind==='archive' && !s.errors.has('inbox')) recordChanges('mail',started);
@@ -735,9 +781,15 @@ document.head.append(style);
           s.errors.add(kind);
           s.dates.set(kind,Date.now()+120000);
         }
+        if (kind==='archive' && session===s) { s.loadingMail=false; updateReadAll(); }
         if (session===s && !s.paused) privateStatus(s);
       }
-    } finally { s.busy = false; if (session===s) renderCenter(); }
+    } finally {
+      s.readDuringSync = null;
+      s.loadingMail = false;
+      s.busy = false;
+      if (session===s) { updateReadAll(); renderCenter(); }
+    }
   }
   const routes = {
     '/messages/inbox/archive':'Archiwum wiadomości',
@@ -876,7 +928,18 @@ document.head.append(style);
   const from = control(filters,'Od');
   const to = control(filters,'Do');
   const clearFilters = make('button','Wyczyść filtry');
-  filters.append(clearFilters);
+  function readAllControl() {
+    const box=make('div'), read=make('button'), unread=make('button'), status=make('small');
+    box.className='mg-read-all';
+    box.hidden=true;
+    status.setAttribute('role','status');
+    read.onclick=()=>markBatch(true);
+    unread.onclick=()=>markBatch(false);
+    box.append(read,unread,status);
+    return {box,read,unread,status};
+  }
+  const filterReadAll=readAllControl(), boardReadAll=readAllControl();
+  filters.append(clearFilters,filterReadAll.box);
   const inMail = () => ['mail','inbox','archive'].includes(scope.value);
   function rerun() {
     revision++;
@@ -938,6 +1001,20 @@ document.head.append(style);
       if (e.key==='Escape') { recording=false; hint.textContent=''; paintKey(); }
       else if (validKey.test(key)) saveKey(key);
       return;
+    }
+    if (key==='Ctrl + A' && !e.defaultPrevented && !results.hidden && matchingMail.size) {
+      const target=e.target;
+      const inResults=results.contains(target) || resultHeader.contains(target) ||
+        selection.contains(target) || filters.contains(target);
+      const editing=target.isContentEditable || target.closest?.('textarea,input:not([type=checkbox]),[contenteditable],[role=textbox]');
+      const context=target===document || target===document.body || inResults || target===field;
+      if (context && (!editing || (target===field && !field.value)) &&
+          !document.querySelector('dialog[open],[aria-modal=true]:not([hidden])')) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat && !selectMatches.disabled) selectMatches.click();
+        return;
+      }
     }
     if (key===hotkey) {
       if (center.open) center.close();
@@ -1020,12 +1097,224 @@ document.head.append(style);
     dialog.replaceChildren();
   }
   dialog.oncancel = e=>{ e.preventDefault(); closePreview(); };
+  const selection=make('div'), selectionCount=make('strong'), selectionStatus=make('small');
+  const selectRead=make('button'), selectUnread=make('button'), deselect=make('button','Wyczyść zaznaczenie');
+  selection.id='mg-selection';
+  selection.hidden=true;
+  selectionStatus.setAttribute('role','status');
+  selectionCount.setAttribute('aria-live','polite');
+  selection.append(selectionCount,selectRead,selectUnread,deselect,selectionStatus);
+  bar.insertBefore(selection,results);
+  selectRead.onclick=()=>markBatch(true,true);
+  selectUnread.onclick=()=>markBatch(false,true);
+  deselect.onclick=()=>{
+    if (!session || session.pendingReads.size) return;
+    clearMailSelection(session);
+    session.selectionStatus='';
+    updateReadAll();
+  };
+  // Collect IDs before pagination, including mail in mixed search results.
+  const matchingMail=new Set();
+  selectMatches.onclick=()=>setMatchingSelection('select');
+  deselectMatches.onclick=()=>setMatchingSelection('deselect');
+  invertMatches.onclick=()=>setMatchingSelection('invert');
+  function setMatchingSelection(action) {
+    const s=session;
+    if (!s || s.paused || s.loadingMail || s.pendingReads.size) return;
+    s.rangeStart=null;
+    for (const pin of matchingMail) {
+      const checked=action==='invert' ? !s.selected.has(pin) : action==='select';
+      if (checked) s.selected.add(pin);
+      else s.selected.delete(pin);
+    }
+    s.selectionStatus='';
+    updateReadAll();
+  }
+  function updateSelectMatches(s) {
+    let checked=0;
+    if (s?.selected.size) {
+      for (const pin of matchingMail) if (s.selected.has(pin)) checked++;
+    }
+    const busy=!s || s.paused || s.loadingMail || !!s.pendingReads.size;
+    selectMatches.hidden=deselectMatches.hidden=invertMatches.hidden=!matchingMail.size;
+    invertMatches.disabled=busy;
+    invertMatches.textContent='Odwróć zaznaczenie ('+matchingMail.size+')';
+    selectMatches.disabled=busy || checked===matchingMail.size;
+    deselectMatches.disabled=busy || !checked;
+    selectMatches.textContent='Zaznacz wszystkie pasujące wiadomości ('+matchingMail.size+')';
+    deselectMatches.textContent='Odznacz wszystkie pasujące wiadomości ('+checked+')';
+  }
+  function clearMailSelection(s) {
+    s.selected.clear();
+    s.rangeStart=null;
+  }
+  function selectMessage(s,check,{shiftKey,ctrlKey}) {
+    if (s!==session || s.paused || s.pendingReads.size) return;
+    const path=check.dataset.path;
+    const invert=shiftKey && ctrlKey;
+    // A Ctrl+Shift pair starts independently of the last ordinary checkbox click.
+    const anchor=shiftKey && s.rangeStart?.invert===invert && s.rangeStart;
+    const rows=[...results.querySelectorAll('.mg-select-mail')];
+    const end=rows.indexOf(check);
+    if (end<0) return;
+    const start=anchor ? rows.findIndex(row=>row.dataset.path===anchor.path) : -1;
+    if (start>=0 && (invert || start!==end)) {
+      const pins=new Set(rows.slice(Math.min(start,end),Math.max(start,end)+1).map(row=>row.value));
+      // The first click already toggled this ID, including any duplicate rows.
+      if (invert) pins.delete(rows[start].value);
+      for (const pin of pins) {
+        const select=invert ? !s.selected.has(pin) : anchor.select;
+        if (select) s.selected.add(pin);
+        else s.selected.delete(pin);
+      }
+      s.rangeStart=null;
+    } else {
+      const select=!s.selected.has(check.value);
+      if (select) s.selected.add(check.value);
+      else s.selected.delete(check.value);
+      s.rangeStart={path,select,invert};
+    }
+    s.selectionStatus='';
+    updateReadAll();
+  }
+  function messageCheckbox(item) {
+    const check=make('input');
+    check.type='checkbox';
+    check.className='mg-select-mail';
+    check.setAttribute('aria-label','Zaznacz wiadomość – '+item.title+' · '+item.mailMeta);
+    check.value=item.pin;
+    check.dataset.path=item.path;
+    check.title='Shift + kliknięcie zaznacza lub odznacza zakres. Ctrl + Shift + kliknięcie odwraca zaznaczenie zakresu.';
+    const s=session;
+    check.onclick=event=>selectMessage(s,check,event);
+    return check;
+  }
+  function updateSelection(s,items) {
+    updateSelectMatches(s);
+    const selected=s?.selected;
+    const busy=!!s?.pendingReads.size;
+    const visible=new Set();
+    let hasStart=false;
+    for (const check of results.querySelectorAll('.mg-select-mail')) {
+      check.checked=!!selected?.has(check.value);
+      check.disabled=busy;
+      if (check.checked && !results.hidden) visible.add(check.value);
+      if (check.dataset.path===s?.rangeStart?.path) hasStart=true;
+    }
+    if (s && !hasStart) s.rangeStart=null;
+    const count=selected?.size||0;
+    selection.hidden=!count && !s?.selectionStatus;
+    selectionCount.hidden=selectRead.hidden=selectUnread.hidden=deselect.hidden=!count;
+    selectionStatus.textContent=s?.selectionStatus || '';
+    if (!count) return;
+    selectionCount.textContent='Zaznaczono: '+count+(count>visible.size?' (poza widokiem: '+(count-visible.size)+')':'');
+    if (!items) items=messagesByStatus();
+    const available=mailComplete(s);
+    if (!available) selectionStatus.textContent=s.loadingMail?'Pobieranie poczty…':'Wymagany pełny odczyt obu folderów.';
+    for (const [button,rows,label] of [[selectRead,items.unread,'przeczytane'],[selectUnread,items.read,'nieprzeczytane']]) {
+      let total=0;
+      for (const pin of selected) if (rows.has(pin)) total++;
+      button.textContent='Oznacz zaznaczone jako '+label+' ('+total+')';
+      button.disabled=!available || busy || !total;
+    }
+    deselect.disabled=busy;
+  }
+  function messagesByStatus() {
+    const read=new Map(), unread=new Map();
+    for (const kind of Object.keys(folders)) {
+      for (const row of sets.get(kind)||[]) (row.read?read:unread).set(row.pin,row);
+    }
+    return {read,unread};
+  }
+  function mailComplete(s) {
+    return s && !s.paused && !s.loadingMail &&
+      Object.keys(folders).every(kind=>sets.has(kind) && !s.errors.has(kind));
+  }
+  function updateReadAll() {
+    const s=session;
+    const complete=mailComplete(s);
+    const items=messagesByStatus();
+    if (complete) {
+      for (const pin of s.selected) if (!items.read.has(pin) && !items.unread.has(pin)) s.selected.delete(pin);
+    }
+    updateSelection(s,items);
+    const disabled=!complete || !!s.pendingReads.size || !!s.selected.size;
+    for (const {box,read,unread,status} of [filterReadAll,boardReadAll]) {
+      box.hidden=!items.read.size && !items.unread.size && !s?.bulkStatus;
+      // Keep both actions in place so a second click cannot reverse the first.
+      read.disabled=disabled || !items.unread.size;
+      unread.disabled=disabled || !items.read.size;
+      read.textContent='Oznacz wszystkie jako przeczytane ('+items.unread.size+')';
+      unread.textContent='Oznacz wszystkie jako nieprzeczytane ('+items.read.size+')';
+      status.textContent=s?.selected.size?'Wyczyść zaznaczenie, aby zmienić status całej poczty.':s?.bulkStatus || (complete?'Odebrane i archiwum, niezależnie od filtrów.':
+        s?.loadingMail?'Pobieranie poczty…':'Wymagany pełny odczyt obu folderów.');
+    }
+  }
+  async function markBatch(read,selectedOnly=false) {
+    const s=session;
+    if (!mailComplete(s) || s.pendingReads.size || selectedOnly!==!!s.selected.size) return;
+    const items=messagesByStatus()[read?'unread':'read'];
+    if (selectedOnly) {
+      for (const pin of items.keys()) if (!s.selected.has(pin)) items.delete(pin);
+    }
+    if (!items.size) return;
+    const generation=s.generation;
+    const feedback=selectedOnly?'selectionStatus':'bulkStatus';
+    s[feedback]='Zapisywanie…';
+    let result;
+    try {
+      await requestRead(s,items,read);
+      if (selectedOnly && session===s && generation===s.generation) clearMailSelection(s);
+      result=(read?'Oznaczono jako przeczytane: ':'Oznaczono jako nieprzeczytane: ')+items.size+'.';
+    } catch {
+      result='Nie udało się potwierdzić zmiany. Spróbuj ponownie.';
+    }
+    if (session!==s || s.paused || s.generation!==generation) return;
+    s[feedback]=result;
+    updateReadAll();
+    setTimeout(()=>{
+      if (session===s && s[feedback]===result) {
+        s[feedback]='';
+        updateReadAll();
+      }
+    },6000);
+  }
+  function requestRead(s,items,read) {
+    const request=saveReadStatus(s,items,read).finally(()=>{
+      for (const pin of items.keys()) {
+        if (s.pendingReads.get(pin)===request) s.pendingReads.delete(pin);
+      }
+      if (session===s) updateReadAll();
+    });
+    for (const pin of items.keys()) s.pendingReads.set(pin,request);
+    updateReadAll();
+    return request;
+  }
+  async function saveReadStatus(s,items,read) {
+    const generation = s.generation;
+    const current = ()=>session===s && !s.paused && generation===s.generation;
+    if (await identity()!==s.key || !current()) throw Error('session changed');
+    const api = globals()?.$api?.messages;
+    await limited(api.patchAs([...items.values()].map(item=>item.messageId),read?'Read':'Unread'));
+    if (await identity()!==s.key || !current()) throw Error('session changed');
+    for (const [pin,item] of items) {
+      s.readDuringSync?.set(pin,read);
+      setRead(item,read);
+    }
+    for (const kind of Object.keys(folders)) {
+      for (const row of sets.get(kind)||[]) if (items.has(row.pin)) setRead(row,read);
+    }
+    revision++;
+    show();
+    drawBoard();
+    return read;
+  }
   function preview(item,terms) {
     // No API calls, live HTML, external images or navigation from the preview button.
     const head = make('div');
     const close = make('button','Zamknij');
     close.onclick = closePreview;
-    head.append(make('strong','Podgląd bez zmiany statusu'),close);
+    head.append(make('strong','Podgląd wiadomości'),close);
     const subject = highlight(make('h2'),item.title,terms);
     subject.id = 'mg-subject';
     const body = highlight(make('article'),item.preview || 'Brak tekstu w danych listy.',terms);
@@ -1033,8 +1322,47 @@ document.head.append(style);
     open.href=base+item.path;
     open.target='_blank';
     open.rel='noopener';
-    dialog.replaceChildren(head,subject,highlight(make('p'),item.meta,terms),body,
-      make('small','Otwarcie w portalu może oznaczyć wiadomość jako przeczytaną.'),open);
+    const meta = highlight(make('p'),item.meta,terms);
+    const actions = make('div');
+    const status = make('small');
+    status.setAttribute('role','status');
+    dialog.replaceChildren(head,subject,meta,body,actions,status);
+    const s = session;
+    if (s && !s.paused) {
+      if (!item.read) status.textContent='Otwarcie w portalu może oznaczyć wiadomość jako przeczytaną.';
+      const mark = make('button');
+      function updateAction() {
+        mark.id=item.read?'mg-mark-unread':'mg-mark-read';
+        mark.textContent=item.read?'Oznacz jako nieprzeczytaną':'Oznacz jako przeczytaną';
+      }
+      updateAction();
+      actions.append(mark);
+      // Reopening a preview joins the pending operation without sending it again.
+      const pending = s.pendingReads;
+      async function display(request) {
+        mark.disabled=true;
+        status.textContent='Zapisywanie…';
+        try {
+          const read=await request;
+          if (session!==s || !dialog.contains(mark)) return;
+          setRead(item,read);
+          meta.replaceChildren();
+          highlight(meta,item.meta,terms);
+          updateAction();
+          status.textContent=read?'Oznaczono jako przeczytaną.':'Oznaczono jako nieprzeczytaną. Otwarcie w portalu może zmienić ten status.';
+        } catch {
+          status.textContent='Nie udało się potwierdzić zmiany. Spróbuj ponownie lub otwórz wiadomość w MeritoGO.';
+        } finally {
+          mark.disabled=false;
+        }
+      }
+      mark.onclick=()=>{
+        if (session!==s || s.paused || mark.disabled) return;
+        void display(requestRead(s,new Map([[item.pin,item]]),!item.read));
+      };
+      if (pending.has(item.pin)) void display(pending.get(item.pin));
+    }
+    actions.append(open);
     dialog.showModal();
     body.scrollTop=0;
     close.focus();
@@ -1090,11 +1418,15 @@ document.head.append(style);
       lastQuery = query;
       lastRevision = revision;
       matches = [];
+      matchingMail.clear();
       if (query || (scope.value !== 'all' && scope.value !== '')) for (const item of searchable()) {
         if (inMail() && !accepts(item)) continue;
         const match = matchRow(item,words);
-        if (match) matches.push(match);
+        if (!match) continue;
+        matches.push(match);
+        if (item.preview!==undefined) matchingMail.add(item.pin);
       }
+      updateSelectMatches(session);
       sortOptions();
       matches.sort(compare);
     }
@@ -1120,7 +1452,12 @@ document.head.append(style);
       const link = highlight(make(mail?'button':'a'),item.title,terms);
       if (mail) {
         link.className = 'mg-message';
-        link.onclick = ()=>preview(item,terms);
+        link.title='Ctrl + kliknięcie zaznacza lub odznacza wiadomość bez otwierania podglądu.';
+        const s=session;
+        link.onclick=event=>{
+          if (event.ctrlKey || event.shiftKey) selectMessage(s,link.parentElement.querySelector('.mg-select-mail'),event);
+          else preview(item,terms);
+        };
         link.append(make('span','Podgląd'));
       } else {
         link.target = '_blank';
@@ -1135,9 +1472,10 @@ document.head.append(style);
     }
     if (matches.length > limit) list.append(more);
     results.replaceChildren(list);
+    updateSelection(session);
   }
   let previous;
-  // Nuxt supplies the same read-only API client and active context as the portal.
+  // Nuxt supplies the same API client and active context as the portal.
   function globals() {
     const props = document.querySelector('#__nuxt')?.__vue_app__?.config?.globalProperties;
     return props?.$nuxt || props;
@@ -1408,6 +1746,7 @@ document.head.append(style);
     const id=identify(item);
     const row=make('div');
     row.className='mg-result';
+    if (item.preview!==undefined) row.append(messageCheckbox(item));
     row.append(element);
     if (!id || !pinKey) return row;
     const active=pins.has(id);
@@ -2200,6 +2539,7 @@ document.head.append(style);
         if (session?.errors?.has('inbox')) note('Błąd odczytu skrzynki.');
         else if (!unread?.length) note(inbox?'Brak nieprzeczytanych wiadomości.':'Pobieranie wiadomości…');
         for (const item of unread?.slice(0,3)||[]) line(item.title,item.sender,()=>preview(item,[]));
+        card.append(boardReadAll.box);
       } else if (key==='changes') {
         head.append(action('Centrum',()=>{source='all';onlyNew=false;bell.click();}));
         if (!pending.length) note('Brak nowych powiadomień.');
@@ -2266,12 +2606,14 @@ document.head.append(style);
     scope.value = 'all';
     session?.db?.close();
     session = null;
+    updateReadAll();
     stop();
     apiDates.clear();
     loaded.clear();
     index.clear();
     for (const [url,title] of Object.entries(routes)) put(url,title);
     matches = [];
+    matchingMail.clear();
     previous = undefined;
     field.value = progress = '';
     results.replaceChildren();
@@ -2303,7 +2645,7 @@ document.head.append(style);
   }
   async function connect(key) {
     if (session) resetIndex();
-    const s = session = {key, next:0, paused:false, ready:false};
+    const s = session = {key, next:0, paused:false, ready:false, pendingReads:new Map(), selected:new Set()};
     try {
       s.scope = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key))))
         .map(n=>n.toString(16).padStart(2,'0')).join('');
@@ -2445,6 +2787,10 @@ document.head.append(style);
     s.paused = true;
     s.controller?.abort();
     s.generation = Symbol();
+    s.bulkStatus='';
+    s.pendingReads.clear();
+    clearMailSelection(s);
+    s.selectionStatus='';
     s.dates?.clear();
     stop();
     try {

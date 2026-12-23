@@ -2,9 +2,9 @@
 
 ## Runtime and distribution
 
-The Manifest V3 extension runs directly from `extension/`. Chrome injects `layout.css` and `dashboard.js` into the top-level MeritoGO page. The script runs in the MAIN world to use the portal's Nuxt client. There is no background worker, extension storage service or build step for this installation.
+The Manifest V3 extension runs directly from `extension/` (which contains `manifest.json`, `dashboard.js`, `layout.css`, `_locales/`, and `icons/`). Chrome (version 111+, declared via `minimum_chrome_version`) injects `layout.css` and `dashboard.js` into the top-level MeritoGO page (`all_frames: false`, `run_at: document_idle`). The script runs in the MAIN world to use the portal's Nuxt client (`#__nuxt.__vue_app__`). There is no background worker, extension storage service, Chrome API permission or build step required for unpacked installation.
 
-`build.sh` wraps the same stylesheet in a style element and appends the dashboard script to produce `meritogo.user.js`. The two distributions share behavior and site storage. The npm packages are test dependencies only.
+`build.sh` wraps the same stylesheet in a style element and appends the dashboard script to produce `meritogo.user.js`. `scripts/package-cws.cjs` (`npm run package`) creates and validates a reproducible Chrome Web Store ZIP archive containing only the runtime files from `extension/`. The two distributions share behavior and site storage. The npm packages are test dependencies only.
 
 ## From portal to dashboard
 

@@ -28,10 +28,10 @@ Przy aktualizacji podmień pliki w tym samym katalogu, przeładuj rozszerzenie i
 
 ## Dane i prywatność
 
-Dodatek korzysta z Twojej sesji w portalu. Część danych, w tym ulubione i historia planu, może pozostać w przeglądarce po wylogowaniu. Skrypty witryny meritogo.pl mają do nich dostęp. Na współdzielonym komputerze po zakończeniu pracy wyczyść dane witryny. [Opis prywatności](PRIVACY.md) wyjaśnia, co zapisuje dodatek i jak to usunąć.
+Dodatek korzysta z Twojej sesji w portalu bez zewnętrznego serwera, analityki i reklam. Część danych, w tym ulubione i historia planu, może pozostać w przeglądarce po wylogowaniu. Skrypty witryny meritogo.pl mają do nich dostęp. Wszystkie lokalne dane dodatku możesz usunąć w **Ustawienia → Dane i prywatność → Usuń wszystkie dane dodatku**, a na współdzielonym komputerze dodatkowo wyczyść dane witryny. [Opis prywatności](PRIVACY.md) wyjaśnia, co zapisuje dodatek i jak to usunąć.
 
 ## Współpraca
 
 Zgłoszenia w Issues i pull requesty są mile widziane. W przykładach używaj fikcyjnych danych. [Poradnik dla współtwórców](CONTRIBUTING.md) opisuje konfigurację środowiska i testy.
 
-[Instrukcja obsługi](docs/guide.pl.md) · [Architektura](ARCHITECTURE.md) · [GPL-3.0-only](LICENSE)
+[Lista zmian](CHANGELOG.md) · [Instrukcja obsługi](docs/guide.pl.md) · [Architektura](ARCHITECTURE.md) · [GPL-3.0-only](LICENSE)

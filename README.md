@@ -28,10 +28,10 @@ To update, replace the files in the same folder, reload the extension and refres
 
 ## Data and privacy
 
-BetterMeritoGO uses your existing portal session. Some data, including favorites and timetable history, can remain in the browser after sign-out and is accessible to scripts on meritogo.pl. On a shared computer, clear the site's data when finished. See [Privacy](PRIVACY.md) for storage details and controls.
+BetterMeritoGO uses your existing portal session with no developer-operated backend, analytics or ads. Some data, including favorites and timetable history, can remain in the browser after sign-out and is accessible to scripts on meritogo.pl. You can delete all local extension data at any time via **Ustawienia → Dane i prywatność → Usuń wszystkie dane dodatku** (or clear meritogo.pl site data on a shared computer). See [Privacy](PRIVACY.md) for storage details and controls.
 
 ## Contributing
 
 Issues and pull requests are welcome. Please use fictional examples in reports. See the [contribution guide](CONTRIBUTING.md) for local setup and tests.
 
-[Architecture](ARCHITECTURE.md) · [Detailed guide in Polish](docs/guide.pl.md) · [GPL-3.0-only](LICENSE)
+[Changelog](CHANGELOG.md) · [Architecture](ARCHITECTURE.md) · [Detailed guide in Polish](docs/guide.pl.md) · [GPL-3.0-only](LICENSE)

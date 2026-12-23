@@ -40,6 +40,9 @@ const edge={from:shift(from,7),until:shift(until,7),items:[{...first,id:'2',star
 assert.equal(diffPlan(initial,edge).changes.length,0);
 assert.equal(diffPlan(initial,edge).missing.length,0);
 assert.throws(()=>normalizeLesson({start:'invalid',name:'Test'}));
+const resilient=normalizeLesson({id:'res',start,end:start+1800000,name:'Odporny',rooms:null,lecturer:[null,{fullName:'Dr Test'}]});
+assert.equal(resilient.room,'');
+assert.equal(resilient.teacher,'Dr Test');
 const ics=calendarFile([first,{...changed,id:'2',status:'moveTo'},{...first,id:'3',name:'Ł'.repeat(100)}]);
 assert.equal(ics.match(/BEGIN:VEVENT/g).length,2);
 assert(ics.includes('Język\\, polski\\; część 1'));

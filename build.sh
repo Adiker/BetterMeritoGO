@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 cat <<'HEADER'
 // ==UserScript==
 // @name         BetterMeritoGO
-// @version      2.0.2
+// @version      2.1.0
 // @match        https://meritogo.pl/*
 // @grant        none
 // @run-at       document-idle

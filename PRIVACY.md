@@ -25,6 +25,7 @@ The extension does not encrypt these stores. Scripts running on the same origin 
 
 - **Narzędzia → Wyczyść indeks** clears the current search index and pauses automatic refresh in that tab until a manual scan or reload. Favorites, settings and tracking records remain.
 - In **Ustawienia**, remove favorites, disable mail and grade monitoring or clear and disable timetable tracking. Disabling desktop alerts separately stops system notifications. Revoke the site's permission in the browser if desired.
-- To remove all stored extension data, close portal tabs and clear site data for meritogo.pl in your browser. This may also sign you out and remove portal preferences. Delete downloaded calendars and imported events separately.
+- **Ustawienia → Dane i prywatność → Usuń wszystkie dane dodatku** (two-step confirmation) deletes all BetterMeritoGO keys from `localStorage` (preferences, shortcut, favorites, timetable snapshots and notification tracking across scopes) and removes the `meritogo-search-v1` IndexedDB database without signing you out of MeritoGO, pausing automatic refresh until a manual scan or reload.
+- To remove all site data including portal cookies and sessions, close portal tabs and clear site data for meritogo.pl in your browser. Delete downloaded calendars and imported events separately.
 
 For questions, open a [GitHub issue](https://github.com/Adiker/BetterMeritoGO/issues) using fictional data. Keep personal details and account information out of public reports.

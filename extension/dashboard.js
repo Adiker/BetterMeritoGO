@@ -117,7 +117,9 @@
     plain.innerHTML = value;
     for (const el of plain.content.querySelectorAll('script,style,iframe')) el.remove();
     for (const el of plain.content.querySelectorAll('p,br,div,li,td')) el.after('\n');
-    return plain.content.textContent.replace(/[^\S\n]+/g,' ').replace(/\n{3,}/g,'\n\n').trim();
+    const text = plain.content.textContent.replace(/[^\S\n]+/g,' ').replace(/\n{3,}/g,'\n\n').trim();
+    plain.content.replaceChildren();
+    return text;
   }
   function record(path,title,body,meta='') {
     title = clean(title);
@@ -172,11 +174,11 @@
       const {data,meta} = await limited(api[method]({}, {page,itemsPerPage:50},ctrl),ctrl);
       const n = Number(meta?.serverItemsLength);
       if (!Array.isArray(data) || !Number.isSafeInteger(n) || n<0 ||
-          Number(meta.options.page)!==page || (total!==undefined && n!==total)) throw Error('pagination');
+          Number(meta?.options?.page)!==page || (total!==undefined && n!==total)) throw Error('pagination');
       total = n;
       const before = rows.size;
       for (const m of data) {
-        if (!m.id || rows.has(m.id)) throw Error('duplicate or missing ID');
+        if (!m?.id || rows.has(m.id)) throw Error('duplicate or missing ID');
         rows.set(m.id,message(kind,m));
       }
       if (rows.size===total) return [...rows.values()].sort((a,b)=>b.time-a.time);
@@ -186,8 +188,10 @@
   async function privateModule(kind) {
     const api = globals().$api;
     if (kind==='people') {
-      const {data} = await limited(api.officeHours.getLecturersList());
-      return data.map(p=>{
+      const response = await limited(api.officeHours.getLecturersList());
+      const list = response?.data;
+      if (!Array.isArray(list)) throw Error('invalid lecturers');
+      return list.filter(Boolean).map(p=>{
         // The profile uses userId. lecturerId belongs to the calendar.
         const id = String(p.userId ?? '').trim();
         const calendarId = String(p.lecturerId ?? '').trim();
@@ -198,7 +202,7 @@
           ...record(profile || '/lecturers-list',p.fullName,
             [team,p.scientificFieldName].filter(Boolean).join(' · '),'Wykładowca'),
           profile,calendar,team,
-          surname:clean([p.surname,p.name].filter(Boolean).join(' ')) || p.fullName
+          surname:clean([p.surname,p.name].filter(Boolean).join(' ')) || clean(p.fullName)
         };
       });
     }
@@ -214,16 +218,17 @@
       if (!Array.isArray(data)) throw Error('invalid grades');
       const rows = [];
       const label = v => typeof v==='string' ? v : v?.name || v?.title || '';
-      for (const term of data) for (const sub of term.subjects || []) {
+      for (const term of data) for (const sub of term?.subjects || []) {
+        if (!sub) continue;
         const name = [sub.name,sub.subjectName,sub.subject,sub.class].map(label).find(v=>typeof v==='string' && v.trim());
         const values = [], marks=[], display=[];
         for (const form of sub.forms || []) {
-          values.push(label(form.studyForm),label(form.passForm));
-          for (const grade of form.grades || []) {
-            const value=typeof grade.gradeValue==='number'?String(grade.gradeValue):label(grade.gradeValue);
-            values.push(value,grade.gradeDate);
+          values.push(label(form?.studyForm),label(form?.passForm));
+          for (const grade of form?.grades || []) {
+            const value=typeof grade?.gradeValue==='number'?String(grade.gradeValue):label(grade?.gradeValue);
+            values.push(value,grade?.gradeDate);
             if (value) {
-              marks.push(JSON.stringify([label(form.studyForm),label(form.passForm),value,grade.gradeDate]));
+              marks.push(JSON.stringify([label(form?.studyForm),label(form?.passForm),value,grade?.gradeDate]));
               display.push(value);
             }
           }
@@ -1035,6 +1040,7 @@
   let prefs=preferences(), pins=new Map(), pinKey='', returnScope='all';
   const prefButton=make('button','Ustawienia');
   prefButton.id='mg-preferences';
+  prefButton.setAttribute('aria-haspopup','dialog');
   const favorites=make('button');
   favorites.id='mg-favorites';
   favorites.hidden=!site;
@@ -1052,7 +1058,7 @@
   const title=make('strong','BetterMeritoGO · Ustawienia');
   title.id='mg-panel-title';
   const done=make('button','Gotowe');
-  done.onclick=()=>drawer.close();
+  done.onclick=()=>{resetClearAll();drawer.close();};
   head.append(title,done);
   drawer.append(head);
   function section(title) {
@@ -1102,6 +1108,19 @@
   const bookmarkList=make('div');
   bookmarkList.id='mg-bookmarks';
   bookmarks.append(make('small','Gwiazdka przy wyniku dodaje go do ulubionych. Własne linki zapisuj bez danych logowania i tokenów.'),linkName,linkUrl,add,bookmarkList);
+  const privacy=section('Dane i prywatność');
+  const clearAll=make('button','Usuń wszystkie dane dodatku');
+  clearAll.id='mg-clear-all';
+  let confirmClearAll=false;
+  function resetClearAll() {
+    confirmClearAll=false;
+    clearAll.textContent='Usuń wszystkie dane dodatku';
+    clearAll.classList.remove('mg-danger');
+  }
+  privacy.append(
+    make('small','BetterMeritoGO to nieoficjalny dodatek działający lokalnie w przeglądarce bez zewnętrznego serwera. Poniższy przycisk usuwa preferencje, skrót, ulubione, plan, historię i indeks tego dodatku bez wylogowywania z MeritoGO.'),
+    clearAll
+  );
   const footer=make('footer');
   const reset=make('button','Przywróć ustawienia domyślne');
   const feedback=make('small','Zmiany zapisują się automatycznie w tej przeglądarce.');
@@ -1149,13 +1168,14 @@
   }
   prefButton.onclick=()=>{
     settings.open=false;
+    resetClearAll();
     showOptions();
     paintDesktop();
     drawer.showModal();
     drawer.scrollTop=0;
     done.focus();
   };
-  drawer.onclose=()=>{recording=false;paintKey();hint.textContent='';};
+  drawer.onclose=()=>{recording=false;paintKey();hint.textContent='';resetClearAll();};
   reset.onclick=()=>{
     prefs=defaults();
     collapsed=false;
@@ -1278,17 +1298,21 @@
       if (drawer.open) bookmarkControls();
     }
     if (logKey && (e.key===logKey || e.key===null)) {readLog();renderCenter();}
-    if (planKey && e.key===planKey) { snapshot=storedPlan(); renderPlan(); }
-    if (e.key===prefKey) {
+    if (planKey && (e.key===planKey || e.key===null)) { snapshot=storedPlan(); renderPlan(); }
+    if (e.key===prefKey || e.key===null) {
       prefs=preferences();
       applyPrefs();
       if (drawer.open) showOptions();
     }
-    if (e.key===keyName && validKey.test(e.newValue)) { hotkey=e.newValue; paintKey(); }
+    if (e.key===keyName || e.key===null) {
+      hotkey=e.newValue && validKey.test(e.newValue)?e.newValue:defaultKey;
+      paintKey();
+    }
   });
   // Weekly timetable. Only normalized student events enter the local snapshot.
   const planButton=make('button','Plan zajęć');
   planButton.id='mg-plan-button';
+  planButton.setAttribute('aria-haspopup','dialog');
   const nextLesson=make('button');
   nextLesson.id='mg-next';
   nextLesson.hidden=true;
@@ -1322,7 +1346,8 @@
   prevWeek.setAttribute('aria-label','Poprzedni tydzień');
   nextWeek.setAttribute('aria-label','Następny tydzień');
   const todayButton=action('Dziś',()=>{week=monday(Date.now());clearTeacher();});
-  planHeader.append(make('strong','Plan zajęć'),historyButton,refreshPlan,exportPlan,action('Zamknij',()=>plan.close()));
+  const planClose=action('Zamknij',()=>plan.close());
+  planHeader.append(make('strong','Plan zajęć'),historyButton,refreshPlan,exportPlan,planClose);
   controls.append(prevWeek,weekTitle,nextWeek,todayButton);
   const person=make('input'), candidates=make('datalist');
   candidates.id='mg-teachers';
@@ -1370,10 +1395,11 @@
   const when=e=>dateLabel(e.start)+' · '+timeRange(e);
   const details=e=>[e.form,e.online?'Online':'',e.room,e.teacher,statusLabel(e)].filter(Boolean).join(' · ');
   function normalizeLesson(e) {
-    const start=+new Date(e.start), end=+new Date(e.end);
-    if (!e.name || !Number.isFinite(start) || !Number.isFinite(end) || end<=start) throw Error('Invalid event');
-    const room=(e.rooms||[]).map(r=>typeof r==='string'?r:r?.name).filter(Boolean).join(', ');
-    const teacher=(e.lecturer || e.lecturers || []).map(p=>p.fullName).filter(Boolean).sort().join(', ');
+    const start=+new Date(e?.start), end=+new Date(e?.end);
+    if (!e?.name || !Number.isFinite(start) || !Number.isFinite(end) || end<=start) throw Error('Invalid event');
+    const room=(Array.isArray(e.rooms)?e.rooms:[]).map(r=>typeof r==='string'?r:r?.name).filter(Boolean).join(', ');
+    const lecturers=Array.isArray(e.lecturer)?e.lecturer:Array.isArray(e.lecturers)?e.lecturers:[];
+    const teacher=lecturers.map(p=>p?.fullName).filter(Boolean).sort().join(', ');
     return {id:String(e.id || ''),name:clean(e.name),start,end,form:clean(e.classFormShortName),
       status:String(e.status||''),allDay:!!e.allDay,room:room || clean(e.localization?.address),
       online:!!e.isOnline,teacher};
@@ -1382,7 +1408,7 @@
     const from=monday(Date.now()),until=shift(from,35);
     const api=globals().$api.classSchedule;
     const result=await limited(api.getStudentEvents({start:isoDay(new Date(from)),end:isoDay(new Date(until))}));
-    const events=result.events;
+    const events=result?.events;
     if (!Array.isArray(events)) throw Error('Missing schedule');
     const items=[],rows=[],sources=[];
     for (const e of events) {
@@ -1402,7 +1428,7 @@
         const pos=cursor++, lesson=items[pos];
         const e=sources[pos];
         if (!lesson.id || lesson.teacher || inactive(lesson) || !e?.hasPermissionToGetDetails?.()) continue;
-        const saved=snapshot?.items.find(i=>i.id===lesson.id && i.start===lesson.start);
+        const saved=(snapshot || currentPlan)?.items.find(i=>i.id===lesson.id && i.start===lesson.start);
         if (!force && saved?.teacher && Date.now()-saved.teacherAt<ttl) {
           lesson.teacher=saved.teacher;
           lesson.teacherAt=saved.teacherAt;
@@ -1410,7 +1436,7 @@
         }
         try {
           const info=await limited(api.getEventDetails(e.id));
-          lesson.teacher=(info.lecturer||[]).map(p=>p.fullName).filter(Boolean).sort().join(', ');
+          lesson.teacher=(Array.isArray(info?.lecturer)?info.lecturer:[]).map(p=>p?.fullName).filter(Boolean).sort().join(', ');
           lesson.teacherAt=Date.now();
         } catch { break; }
       }
@@ -1592,6 +1618,7 @@
     week=requested;
     clearTeacher();
     plan.showModal();
+    planClose.focus();
     if (!currentPlan) void checkPlan();
   }
   planButton.onclick=()=>openPlan(monday(Date.now()));
@@ -1715,6 +1742,7 @@
     center.showModal();
     renderCenter();
     feed.scrollTop=0;
+    centerClose.focus();
   });
   bell.id='mg-bell';
   bell.setAttribute('aria-haspopup','dialog');
@@ -1737,11 +1765,12 @@
   });
   const seenAll=action('Oznacz widoczne jako przejrzane',()=>markSeen(visibleEvents()));
   const heading=make('header'), bottom=make('footer');
-  heading.append(make('strong','Centrum powiadomień'),refreshLog,action('Zamknij',()=>center.close()));
+  const centerClose=action('Zamknij',()=>center.close());
+  heading.append(make('strong','Centrum powiadomień'),refreshLog,centerClose);
   bottom.append(seenAll,make('small','Status dotyczy tylko dodatku. Historia z ostatnich 30 dni.'));
   center.append(heading,sourceFilters,syncNote,feed,bottom);
   const logSettings=section('Powiadomienia');
-  drawer.insertBefore(logSettings,footer);
+  drawer.insertBefore(logSettings,privacy);
   const monitor=checkbox(logSettings,'monitor','Wykrywaj nowe wiadomości i zmiany ocen');
   logSettings.append(make('small','Wyłączenie usuwa lokalną historię poczty i ocen bieżącego konta. Plan ma osobne ustawienie.'));
   function readLog() {
@@ -1768,6 +1797,7 @@
     if (previous?.at>started) return;
     const at=Date.now(), added=[];
     if (kind==='mail') {
+      if (!sets.has('inbox') || !sets.has('archive')) return;
       const known=new Set(Array.isArray(previous?.ids)?previous.ids:[]);
       const ids=new Set();
       for (const folder of ['inbox','archive']) for (const row of sets.get(folder)) {
@@ -1777,6 +1807,7 @@
       }
       log.mail={at,ids:[...ids]};
     } else {
+      if (!sets.has('grades')) return;
       const marks={};
       const missing={...previous?.marks};
       const pending={...previous?.missing};
@@ -2097,9 +2128,6 @@
     choices.clear();
     currentPlan=snapshot=null;
     planKey=planProblem='';
-    renderCenter();
-    refreshPlan.disabled=false;
-    clearTeacher();
     session?.controller?.abort();
     if (drawer.open) drawer.close();
     bookmarkList.replaceChildren();
@@ -2113,7 +2141,6 @@
     scope.value = 'all';
     session?.db?.close();
     session = null;
-    updateReadAll();
     stop();
     apiDates.clear();
     loaded.clear();
@@ -2123,18 +2150,25 @@
     matchingMail.clear();
     previous = undefined;
     field.value = progress = '';
+    notice.textContent = '';
     results.replaceChildren();
     clear.hidden = true;
     info('');
+    refreshPlan.disabled=false;
+    clearTeacher();
+    updateReadAll();
     show();
   }
   async function identity() {
     const user = globals()?.$user;
     if (!user?.getUserData) return null;
-    const data = await Promise.race([user.getUserData(),new Promise(resolve=>setTimeout(resolve,1500))]);
-    const context = data?.activeContext;
-    if (!data?.userId || !context?.id) return null;
-    return JSON.stringify([data.userId,context.id,context.sots?.id,document.documentElement.lang]);
+    let timer;
+    try {
+      const data = await Promise.race([user.getUserData(),new Promise(resolve=>{timer=setTimeout(resolve,1500);})]);
+      const context = data?.activeContext;
+      if (!data?.userId || !context?.id) return null;
+      return JSON.stringify([data.userId,context.id,context.sots?.id,document.documentElement.lang]);
+    } finally { clearTimeout(timer); }
   }
   function readableText(text) {
     return clean(text.replace(/\bUiContents\w+\b/g,' ')
@@ -2313,6 +2347,72 @@
       info('Indeks wyczyszczony · odświeżanie wstrzymane do ponownego skanowania lub przeładowania');
     } catch { info('Nie udało się usunąć indeksu'); }
   };
+  clearAll.onclick = async () => {
+    if (!confirmClearAll) {
+      confirmClearAll = true;
+      clearAll.textContent = 'Potwierdź usunięcie wszystkich danych';
+      clearAll.classList.add('mg-danger');
+      feedback.textContent = 'Kliknij ponownie, aby usunąć wszystkie zapisane dane dodatku z tej przeglądarki.';
+      return;
+    }
+    resetClearAll();
+    clearAll.disabled = true;
+    const s = session;
+    if (s) {
+      s.paused = true;
+      s.controller?.abort();
+      s.generation = Symbol();
+      s.bulkStatus = '';
+      s.pendingReads.clear();
+      clearMailSelection(s);
+      s.selectionStatus = '';
+      s.dates?.clear();
+    }
+    stop();
+    let failed = false;
+    try {
+      for (const k of Object.keys(localStorage)) {
+        if (k === keyName || k.startsWith('bettermeritogo.')) localStorage.removeItem(k);
+      }
+    } catch { failed = true; }
+    try {
+      if (s?.db) {
+        await transaction(s.db,'readwrite',store=>store.clear());
+        s.db.close();
+        s.db = null;
+      }
+      if (typeof indexedDB !== 'undefined') {
+        await new Promise(resolve => {
+          const req = indexedDB.deleteDatabase('meritogo-search-v1');
+          req.onsuccess = req.onerror = req.onblocked = () => resolve();
+        });
+      }
+    } catch { failed = true; }
+    finally { clearAll.disabled = false; }
+    const stillSame = s && session === s;
+    prefs = defaults();
+    collapsed = false;
+    hotkey = defaultKey;
+    recording = false;
+    paintKey();
+    resetIndex();
+    if (stillSame) {
+      session = s;
+      s.planNext = 0;
+      if (s.scope) {
+        logKey = 'bettermeritogo.notifications.' + s.scope;
+        planKey = 'bettermeritogo.plan.' + s.scope;
+        pinKey = 'bettermeritogo.pins.' + s.scope;
+      }
+    }
+    applyPrefs();
+    showOptions();
+    const msg = failed ?
+      'Część danych mogła pozostać w pamięci przeglądarki. Wyczyść dane witryny meritogo.pl.' :
+      'Usunięto wszystkie lokalne dane dodatku. Odświeżanie wstrzymane do skanowania lub przeładowania.';
+    feedback.textContent = notice.textContent = msg;
+    info('Dane dodatku usunięte · odświeżanie wstrzymane');
+  };
   // Only informational pages persist. Never open individual messages or actions.
   const readable = path => Object.hasOwn(routes,path) ||
     /^\/(knowledge-base\?category=[\w-]+|page\?id=[\da-f-]{36}|page\/[\w-]+)$/i.test(path);
@@ -2340,20 +2440,27 @@
       pending.add(cancel);
       const deadline = setTimeout(cancel,12000);
       const timer = setInterval(() => {
-        const doc = frame.contentDocument;
-        if (!doc || doc.location.pathname + doc.location.search !== path) return;
-        const main = doc.querySelector('main');
-        if (!main?.querySelector('h1') || main.querySelector('[aria-busy=true],.v-skeleton-loader__bone,.v-progress-linear--active:has(.v-progress-linear__indeterminate)')) {
-          last = undefined;
-          return;
-        }
-        // textContent avoids forcing layout during the stability check.
-        const value = main.textContent;
-        if (value !== last) { last = value; stableSince = Date.now(); return; }
-        if (Date.now() - stableSince < 400) return;
-        capture(doc,path);
-        loaded.set(path,Date.now());
-        finish(true);
+        try {
+          const doc = frame.contentDocument;
+          if (!doc) return;
+          if (doc.querySelector('input[type=password]') || /^\/(login|logout)(\/|$)/.test(doc.location.pathname)) {
+            finish(false);
+            return;
+          }
+          if (doc.location.pathname + doc.location.search !== path) return;
+          const main = doc.querySelector('main');
+          if (!main?.querySelector('h1') || main.querySelector('[aria-busy=true],.v-skeleton-loader__bone,.v-progress-linear--active:has(.v-progress-linear__indeterminate)')) {
+            last = undefined;
+            return;
+          }
+          // textContent avoids forcing layout during the stability check.
+          const value = main.textContent;
+          if (value !== last) { last = value; stableSince = Date.now(); return; }
+          if (Date.now() - stableSince < 400) return;
+          capture(doc,path);
+          loaded.set(path,Date.now());
+          finish(true);
+        } catch { finish(false); }
       },100);
       frame.src = base + path;
       document.body.append(frame);
@@ -2443,7 +2550,7 @@
     const active = !original && !editing && tiles.length>0;
     board.hidden=!site || !prefs.board || original || editing || (!grid && location.pathname!=='/');
     grid?.classList.toggle('mg-university-hidden',!board.hidden && !prefs.university);
-    drawBoard();
+    if (moved || !board.contains(document.activeElement)) drawBoard();
     updateNext();
     grid?.classList.toggle('mg-grid',active);
     toggle.hidden = !tiles.length || editing;
@@ -2458,7 +2565,7 @@
     show();
   }
   let timer;
-  new MutationObserver(changes => {
+  if (document.body) new MutationObserver(changes => {
     if (timer || !changes.some(c=>!bar.contains(c.target) &&
       !(c.target === document.body && [...c.addedNodes,...c.removedNodes].every(n=>n.classList?.contains('mg-reader'))) &&
       (c.type !== 'attributes' || c.target.matches('.vue-grid-item')))) return;
@@ -2469,6 +2576,7 @@
     setInterval(()=>{updateNext();if (!document.hidden && !board.contains(document.activeElement)) drawBoard();},30000);
     document.addEventListener('visibilitychange',sync);
     window.addEventListener('pageshow',sync);
+    window.addEventListener('pagehide',e=>{stop();if (!e.persisted) {session?.controller?.abort();session?.db?.close();}});
   }
   applyPrefs();
 })();

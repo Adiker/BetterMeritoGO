@@ -1,0 +1,6 @@
+{
+  "extensionDescription": {
+    "message": "Unofficial MeritoGO extension: search mail and university resources, customizable dashboard, weekly timetable and change alerts.",
+    "description": "Short English description shown in Chrome Web Store and browser extension manager (max 132 characters)."
+  }
+}

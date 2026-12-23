@@ -913,6 +913,81 @@ function tab(userId,extra={},storage={}) {
   assert.doesNotMatch(find('#mg-mail').textContent,/błąd odczytu/);
   checkCount(0);
   t.w.close();
+
+  // Session loss must purge personal dashboard cards immediately, without leaving stale DOM or closures.
+  t=tab(60,{messages:{
+    getInboxMessages:()=>page([{id:'sec60',title:'Tajna wiadomość 60',sender:'Dziekanat',read:false,content:'Prywatne'}]),
+    getInboxArchives:()=>page([])
+  }});
+  await t.waitFor('Indeks lokalny');
+  find('#mg-preferences').click();
+  find('#mg-panel input[aria-label="Nazwa odnośnika"]').value='Mój skrót 60';
+  find('#mg-panel input[type=url]').value='https://example.org/u60';
+  find('#mg-panel input[type=url]').nextElementSibling.click();
+  find('#mg-panel header button').click();
+  assert.match(find('[data-card=inbox]').textContent,/Tajna wiadomość 60/);
+  assert.match(find('[data-card=saved]').textContent,/Mój skrót 60/);
+  const user60=t.doc.querySelector('#__nuxt').__vue_app__.config.globalProperties.$nuxt.$user;
+  user60.getUserData=async()=>null;
+  t.doc.dispatchEvent(new t.w.Event('visibilitychange'));
+  await t.waitFor('Brak kontekstu API');
+  assert.doesNotMatch(find('#mg-cards').textContent,/Tajna wiadomość 60|Mój skrót 60/);
+  t.w.close();
+
+  // Two-step "Delete all extension data" clears all extension keys and IndexedDB while preserving portal keys.
+  t=tab(61,{
+    messages:{getInboxMessages:()=>page([{id:'m61',title:'List 61',read:false}]),getInboxArchives:()=>page([])},
+    classSchedule:{getStudentEvents:()=>({events:[{id:'e61',start:new Date(),end:new Date(Date.now()+3600000),name:'Wykład 61',rooms:['C1']}]})}
+  },{'portal-theme':'dark'});
+  await t.waitFor('Indeks lokalny');
+  find('#mg-preferences').click();
+  find('#mg-panel input[aria-label="Nazwa odnośnika"]').value='Link 61';
+  find('#mg-panel input[type=url]').value='https://example.org/61';
+  find('#mg-panel input[type=url]').nextElementSibling.click();
+  find('#mg-panel .mg-shortcut button').click();
+  event(t.doc,'m','KeyM',{altKey:true});
+  assert.equal(t.w.localStorage.getItem('mg-search-shortcut-v1'),'Alt + M');
+  const clearAllBtn=find('#mg-clear-all');
+  clearAllBtn.click();
+  assert(clearAllBtn.classList.contains('mg-danger'));
+  assert.equal(t.w.localStorage.getItem('mg-search-shortcut-v1'),'Alt + M');
+  find('#mg-panel header button').click();
+  assert(!clearAllBtn.classList.contains('mg-danger'));
+  find('#mg-preferences').click();
+  clearAllBtn.click();
+  clearAllBtn.click();
+  await t.waitFor('Dane dodatku usunięte');
+  const remainingKeys=Object.keys(t.w.localStorage);
+  assert(!remainingKeys.some(k=>k==='mg-search-shortcut-v1' || k.startsWith('bettermeritogo.')));
+  assert.equal(t.w.localStorage.getItem('portal-theme'),'dark');
+  assert.equal(t.search('wypozyczalnia61'),'');
+  assert.match(find('#mg-notice').textContent,/Usunięto wszystkie lokalne dane dodatku/);
+  // Cross-tab full storage clear resets shortcut and preferences cleanly.
+  t.w.dispatchEvent(new t.w.StorageEvent('storage',{key:null}));
+  assert.match(find('#mg-panel .mg-shortcut button').textContent,/Alt \+ K/);
+  // Accessibility attributes and focus preservation in #mg-board during unrelated DOM mutations.
+  assert.equal(find('#mg-preferences').getAttribute('aria-haspopup'),'dialog');
+  assert.equal(find('#mg-plan-button').getAttribute('aria-haspopup'),'dialog');
+  assert.equal(find('#mg-bell').getAttribute('aria-haspopup'),'dialog');
+  const boardBtn=find('#mg-cards button');
+  boardBtn.focus();
+  assert.equal(t.doc.activeElement,boardBtn);
+  const noteNode=t.doc.createElement('span');
+  noteNode.textContent='update';
+  t.doc.querySelector('main').append(noteNode);
+  await new Promise(resolve=>setTimeout(resolve,360));
+  assert.equal(t.doc.activeElement,boardBtn);
+  t.w.close();
+
+  // Malformed mail pagination metadata fails safely without throwing uncaught errors.
+  t=tab(62,{messages:{
+    getInboxMessages:async()=>({data:[],meta:{serverItemsLength:0}}),
+    getInboxArchives:async()=>page([])
+  }});
+  await t.waitFor('Indeks lokalny');
+  assert.match(find('#mg-mail').textContent,/Odebrane: … \(błąd odczytu\)/);
+  t.w.close();
+  console.log('OK: session-loss card purge, delete-all-data control, storage clear, focus retention, malformed pagination');
   console.log('OK: independent private modules, mail recovery, missing grade confirmation');
   console.log('OK: collapse results, filter retention, sorting, Enter, query change, empty results');
   console.log('OK: dashboard, saved order, visibility, width, notification permission, background sync, privacy, click, mute');

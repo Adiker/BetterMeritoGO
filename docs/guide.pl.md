@@ -103,6 +103,6 @@ Przycisk **Ustawienia** otwiera panel z automatycznym zapisem. „Gotowe” zamy
 
 ## Dane lokalne
 
-Indeks `meritogo-search-v1` znajduje się w IndexedDB domeny meritogo.pl. Skrypty tej domeny mają do niego dostęp. Klucz rozdziela użytkowników, konteksty i języki, ale nie szyfruje treści. Po wylogowaniu wpisy na dysku mogą pozostać. Wszystkie można usunąć przez wyczyszczenie danych witryny (może to również zakończyć sesję).
+Indeks `meritogo-search-v1` znajduje się w IndexedDB domeny meritogo.pl. Skrypty tej domeny mają do niego dostęp. Klucz rozdziela użytkowników, konteksty i języki, ale nie szyfruje treści. Po wylogowaniu wpisy na dysku mogą pozostać. Wszystkie dane zapisane przez dodatek (preferencje, skrót, ulubione, plan, historię i indeks) możesz usunąć dwuetapowym przyciskiem **Ustawienia → Dane i prywatność → Usuń wszystkie dane dodatku** bez wylogowywania z MeritoGO lub przez wyczyszczenie danych witryny w przeglądarce (co może również zakończyć sesję).
 
 Dodatek sprawdza aktualność wpisów w widocznej karcie. Odświeża treść po 30 minutach. Przy otwieraniu indeksu usuwa wpisy starsze niż doba. Przy niedostępnym API mogą być widoczne wcześniejsze wyniki. Dane z widoków prywatnych i ręcznego skanowania ramek pozostają w pamięci karty z wyjątkiem opisanego wyżej zapisu planu.

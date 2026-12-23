@@ -454,6 +454,12 @@ html[data-darkreader-mode] #mg-agenda .mg-lesson b {color:#ffb791!important}
 #mg-card-editor > div {padding:7px 0;border-top:1px solid var(--mg-line);font-size:14px}
 #mg-card-editor label:first-child {margin-right:auto;flex:1 1 155px}
 #mg-tools #mg-panel button:disabled {opacity:.5;cursor:default}
+#mg-tools #mg-panel button.mg-danger {
+  background:#b42318!important;color:#fff!important;border-color:#b42318!important;
+}
+html[data-darkreader-mode]:not([data-darkreader-scheme="light"]) #mg-tools #mg-panel button.mg-danger {
+  background:#d94a38!important;color:#fff!important;border-color:#d94a38!important;
+}
 @container mg (min-width:750px) {#mg-cards article.mg-wide .mg-stats {grid-template-columns:repeat(4,minmax(0,1fr))}}
 @container mg (max-width:740px) {
   #mg-cards {grid-template-columns:minmax(0,1fr)}

@@ -10,6 +10,8 @@ Use Node.js 26, npm and a POSIX shell. From the repository root run
 npm ci
 npm test
 npm run build
+npm run package
+npm run validate:package
 ```
 
 Open `preview.html` for a layout check with sample data. For browser testing, [load the unpacked extension](README.md#installation) and reload both the extension and portal tab after edits. The automated tests run without a university account.

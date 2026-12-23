@@ -2,6 +2,11 @@
   "name": "bettermeritogo",
   "license": "GPL-3.0-only",
   "private": true,
-  "scripts": { "test": "node tests/search.cjs && node tests/plan.cjs", "build": "sh build.sh" },
+  "scripts": {
+    "test": "node tests/search.cjs && node tests/plan.cjs",
+    "build": "sh build.sh",
+    "package": "node scripts/package-cws.cjs build",
+    "validate:package": "node scripts/package-cws.cjs validate"
+  },
   "devDependencies": { "fake-indexeddb": "6.2.9", "jsdom": "31.3.0" }
 }

@@ -19,19 +19,15 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
-      - name: Check generated userscript and manifest
+      - name: Check generated userscript and build Chrome Web Store package
         run: |
           git diff --exit-code --stat -- meritogo.user.js
-          node <<'NODE'
-          const fs = require('node:fs');
-          const assert = require('node:assert/strict');
-          const manifest = require('./extension/manifest.json');
-          const script = fs.readFileSync('meritogo.user.js', 'utf8');
-          for (const key of ['name', 'version']) {
-            const line = script.split('\n').find(line => line.startsWith('// @' + key + ' '));
-            assert.equal(line?.split(/\s+/).slice(2).join(' '), manifest[key]);
-          }
-          for (const entry of manifest.content_scripts) {
-            for (const file of [...entry.js, ...entry.css]) fs.accessSync('extension/' + file);
-          }
-          NODE
+          npm run package
+          npm run validate:package
+      - name: Upload Chrome Web Store package artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: bettermeritogo-chrome-web-store-zip
+          path: dist/bettermeritogo-*-chrome-web-store.zip
+          if-no-files-found: error
+          retention-days: 14

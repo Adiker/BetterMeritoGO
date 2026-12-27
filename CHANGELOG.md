@@ -2,7 +2,7 @@
 
 All notable changes to BetterMeritoGO are documented in this file.
 
-## [2.2.1] — Unreleased
+## [2.2.1] — 2026-12-27
 
 - Ask for consent before reading portal data and stop the dashboard when local data is deleted.
 - Encrypt local search content, favorites, schedule and tracking records. Migrate legacy records on first use per scope.

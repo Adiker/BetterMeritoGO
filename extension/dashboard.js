@@ -1,4 +1,4 @@
-(() => {
+(function startDashboard(accepted) {
   'use strict';
   if (location.hostname === 'moodle2.e-wsb.pl' || window !== top || document.querySelector('#mg-tools')) return;
   const site = location.hostname === 'meritogo.pl';
@@ -11,6 +11,41 @@
     if (tag === 'button') node.type = 'button';
     return node;
   };
+  const consentKey='bettermeritogo.consent.v1';
+  function privacyLink() {
+    const link=make('a','Polityka prywatności');
+    link.href='https://github.com/Adiker/BetterMeritoGO/blob/main/PRIVACY.md';
+    link.target='_blank';
+    link.rel='noopener noreferrer';
+    return link;
+  }
+  if (site && !accepted) {
+    try { accepted=localStorage.getItem(consentKey)==='yes'; } catch { /* ask in this tab */ }
+    if (!accepted) {
+      if (document.getElementById('mg-consent')) return;
+      const box=make('section');
+      box.id='mg-consent';
+      box.setAttribute('aria-labelledby','mg-consent-title');
+      const title=make('strong','Włączyć BetterMeritoGO w tej przeglądarce?');
+      title.id='mg-consent-title';
+      const agree=make('button','Zgadzam się i włączam');
+      const decline=make('button','Nie teraz');
+      box.append(title,
+        make('p','Do wyszukiwania, pulpitu i wykrywania zmian dodatek automatycznie odczytuje przez sesję MeritoGO dane konta, pocztę, kontakty, oceny, plan i treści portalu. Lokalnie zapisuje ustawienia, indeks stron, ulubione, plan i historię zmian. Skrypty MeritoGO mają dostęp do danych. Autor ich nie otrzymuje.'),
+        make('p','Opcjonalna synchronizacja pobiera kursy i terminy przez sesję Moodle i udostępnia je stronie MeritoGO. Zgodę dla wszystkich kont w tej przeglądarce możesz wycofać w Ustawieniach, usuwając dane dodatku.'),
+        privacyLink(),agree,decline);
+      agree.onclick=e=>{
+        if (!e.isTrusted) return;
+        try { localStorage.setItem(consentKey,'yes'); } catch { /* session only */ }
+        box.remove();
+        startDashboard(true);
+      };
+      decline.onclick=()=>box.remove();
+      document.body.append(box);
+      return;
+    }
+  }
+  let revoked=false;
   const bar = make('div');
   bar.id = 'mg-tools';
   bar.setAttribute('role','search');
@@ -340,6 +375,7 @@
       if (a.closest('#mg-tools') || a.origin !== base || a.hasAttribute('download')) continue;
       const path = a.pathname + a.search;
       if (!/^\/[\w/-]+/.test(path) || /logout|signout|delete|token|login|auth|download/i.test(path)) continue;
+      if (path.startsWith('/finances/')) continue;
       const label = clean(a.textContent);
       if (!label || /^(zobacz więcej|przejdź)$/i.test(label)) continue;
       if (/^\/messages\//.test(path) && !Object.hasOwn(routes,path)) continue;
@@ -349,6 +385,7 @@
   function capture(doc,path) {
     const main = doc.querySelector('main');
     if (!main) return;
+    if (/^\/finances(?:[/?]|$)/i.test(path)) return;
     collect(doc);
     if (path.startsWith('/messages/')) return;
     const heading = main.querySelector('h1');
@@ -503,6 +540,7 @@
     if (recording) { recording = false; hint.textContent = ''; paintKey(); }
   };
   document.addEventListener('keydown',e=>{
+    if (revoked) return;
     if (!bar.isConnected || e.isComposing || e.getModifierState?.('AltGraph')) return;
     const key = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.metaKey && 'Meta',
       e.shiftKey && 'Shift',e.code.replace(/^(Key|Digit)/,'')].filter(Boolean).join(' + ');
@@ -1016,7 +1054,69 @@
   const defaults = () => ({foldResults:false,board:true,university:true,desktop:false,push_mail:true,push_grades:true,push_plan:true,
     order:Object.keys(cardNames),hiddenCards:[],wide:['day'],start:'last',last:'all',page:20,monitor:true,tracking:true,compact:false,original:false,
     fuzzy:true,counts:true,sorts:{}});
+  // One non-exportable browser key. Bind ciphertext to its storage slot.
+  async function storageKey(db) {
+    const candidate=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction('keys','readwrite');
+      const store=tx.objectStore('keys');
+      const req=store.get('local');
+      req.onsuccess=()=>{ if (!req.result) store.add(candidate,'local'); };
+      tx.oncomplete=()=>resolve(req.result || candidate);
+      tx.onabort=()=>reject(tx.error);
+    });
+  }
+  function params(slot,iv) {
+    return {name:'AES-GCM',iv,additionalData:new TextEncoder().encode(slot)};
+  }
+  async function seal(s,slot,value) {
+    const iv=crypto.getRandomValues(new Uint8Array(12));
+    const data=new TextEncoder().encode(JSON.stringify(value));
+    const bytes=await crypto.subtle.encrypt(params(slot,iv),s.secret,data);
+    return {iv,bytes};
+  }
+  async function unseal(s,slot,{iv,bytes}) {
+    const data=await crypto.subtle.decrypt(params(slot,iv),s.secret,bytes);
+    return JSON.parse(new TextDecoder().decode(data));
+  }
+  const privateData=new Map();
+  function forget(key) {
+    privateData.delete(key);
+    localStorage.removeItem(key);
+  }
+  async function persist(key,value) {
+    const s=session;
+    const entry={value};
+    privateData.set(key,entry);
+    try {
+      const {iv,bytes}=await seal(s,key,value);
+      if (revoked || s!==session || privateData.get(key)!==entry) return;
+      const encode=buf=>btoa(Array.from(new Uint8Array(buf),n=>String.fromCharCode(n)).join(''));
+      localStorage.setItem(key,JSON.stringify({iv:encode(iv),bytes:encode(bytes)}));
+    } catch {
+      if (session!==s || privateData.get(key)!==entry) return;
+      if (key===planKey) memoryOnly=true;
+      if (key===logKey) logMemory=true;
+      feedback.textContent=notice.textContent='Nie udało się zapisać zaszyfrowanych danych. Zmiany tylko w tej karcie.';
+    }
+  }
+  async function hydrate(s,key) {
+    const entry={};
+    privateData.set(key,entry);
+    try {
+      const saved=JSON.parse(localStorage.getItem(key));
+      if (!saved) return;
+      if (!Object.hasOwn(saved,'iv') && !Object.hasOwn(saved,'bytes')) {
+        // Upgrade the active account's legacy JSON on first use.
+        await persist(key,saved);
+        return;
+      }
+      const decode=str=>Uint8Array.from(atob(str),ch=>ch.charCodeAt(0));
+      entry.value=await unseal(s,key,{iv:decode(saved.iv),bytes:decode(saved.bytes)});
+    } catch { notice.textContent='Nie udało się odczytać lokalnych danych.'; }
+  }
   function readLocal(key,fallback) {
+    if (key!==prefKey) return privateData.get(key)?.value ?? fallback;
     try { return JSON.parse(localStorage.getItem(key)) ?? fallback; }
     catch { return fallback; }
   }
@@ -1120,7 +1220,7 @@
   }
   privacy.append(
     make('small','BetterMeritoGO to nieoficjalny dodatek działający lokalnie w przeglądarce bez zewnętrznego serwera. Poniższy przycisk usuwa preferencje, skrót, ulubione, plan, historię i indeks tego dodatku bez wylogowywania z MeritoGO.'),
-    clearAll
+    privacyLink(),clearAll
   );
   const footer=make('footer');
   const reset=make('button','Przywróć ustawienia domyślne');
@@ -1257,7 +1357,7 @@
     if (!pinKey || !id) return;
     if (pin) pins.set(id,pin);
     else pins.delete(id);
-    storeLocal(pinKey,[...pins.values()]);
+    void persist(pinKey,[...pins.values()]);
     drawBoard();
     revision++;
     show();
@@ -1293,19 +1393,29 @@
     row.append(star);
     return row;
   }
-  window.addEventListener('storage',e=>{
-    if (pinKey && (e.key===pinKey || e.key===null)) {
+  window.addEventListener('storage',async e=>{
+    if (revoked) return;
+    if (e.key===null || (e.key===consentKey && e.newValue!=='yes')) {
+      deactivate('Wyłączono BetterMeritoGO w tej przeglądarce.');
+      return;
+    }
+    if (session && e.key && [pinKey,logKey,planKey].includes(e.key)) {
+      const s=session;
+      await hydrate(s,e.key);
+      if (s!==session) return;
+    }
+    if (pinKey && (e.key===pinKey)) {
       readPins(); revision++; show(); drawBoard();
       if (drawer.open) bookmarkControls();
     }
-    if (logKey && (e.key===logKey || e.key===null)) {readLog();renderCenter();}
-    if (planKey && (e.key===planKey || e.key===null)) { snapshot=storedPlan(); renderPlan(); }
-    if (e.key===prefKey || e.key===null) {
+    if (logKey && (e.key===logKey)) {readLog();renderCenter();}
+    if (planKey && (e.key===planKey)) { snapshot=storedPlan(); renderPlan(); }
+    if (e.key===prefKey) {
       prefs=preferences();
       applyPrefs();
       if (drawer.open) showOptions();
     }
-    if (e.key===keyName || e.key===null) {
+    if (e.key===keyName) {
       hotkey=e.newValue && validKey.test(e.newValue)?e.newValue:defaultKey;
       paintKey();
     }
@@ -1499,11 +1609,11 @@
   }
   function persistPlan() {
     if (!planKey || !prefs.tracking || !snapshot) return;
-    try {localStorage.setItem(planKey,JSON.stringify(snapshot));memoryOnly=false;}
-    catch {memoryOnly=true;}
+    memoryOnly=false;
+    void persist(planKey,snapshot);
   }
   function erasePlan() {
-    if (planKey) try {localStorage.removeItem(planKey);} catch {memoryOnly=true;}
+    if (planKey) try {forget(planKey);} catch {memoryOnly=true;}
     snapshot=null;
     historyView=false;
   }
@@ -1783,13 +1893,13 @@
   function loadLog(s) {
     logKey='bettermeritogo.notifications.'+s.scope;
     readLog();
-    if (!prefs.monitor) try {localStorage.removeItem(logKey);} catch {logMemory=true;}
+    if (!prefs.monitor) try {forget(logKey);} catch {logMemory=true;}
     renderCenter();
   }
   function saveLog() {
     if (!logKey || !prefs.monitor) return;
-    try {localStorage.setItem(logKey,JSON.stringify(log));logMemory=false;}
-    catch {logMemory=true;}
+    logMemory=false;
+    void persist(logKey,log);
   }
   function recordChanges(kind,started) {
     if (!logKey || !prefs.monitor) return;
@@ -2044,6 +2154,7 @@
   moodleStatus.id='mg-moodle-status';
   moodleLogin.hidden=moodleClear.hidden=true;
   moodleButton.hidden=!site;
+  if (site) panel.append(make('small','Po włączeniu kursy i terminy z Moodle będą dostępne dla strony MeritoGO. Widoczna karta odświeża je co 30 minut. Powiązanie kont pozostaje w przeglądarce do wyłączenia synchronizacji.'));
   panel.append(moodleButton,moodleClear,moodleLogin,moodleStatus);
   let moodleJob=null;
   function moodleRows(rows) {
@@ -2243,8 +2354,13 @@
   info('');
   function openDb() {
     return new Promise((resolve,reject) => {
-      const request = indexedDB.open('meritogo-search-v1',1);
-      request.onupgradeneeded = () => request.result.createObjectStore('sections',{keyPath:['scope','path']});
+      const request = indexedDB.open('meritogo-search-v1',2);
+      request.onupgradeneeded = () => {
+        const db=request.result;
+        if (db.objectStoreNames.contains('sections')) db.deleteObjectStore('sections');
+        db.createObjectStore('sections',{keyPath:['scope','path']});
+        db.createObjectStore('keys');
+      };
       request.onerror = () => reject(request.error);
       request.onblocked = () => reject(Error('blocked'));
       request.onsuccess = () => {
@@ -2291,6 +2407,7 @@
     scope.value = 'all';
     session?.db?.close();
     session = null;
+    privateData.clear();
     stop();
     apiDates.clear();
     loaded.clear();
@@ -2310,6 +2427,7 @@
     show();
   }
   async function identity() {
+    if (revoked) return null;
     const user = globals()?.$user;
     if (!user?.getUserData) return null;
     let timer;
@@ -2341,6 +2459,15 @@
       s.scope = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key))))
         .map(n=>n.toString(16).padStart(2,'0')).join('');
       if (session!==s) return;
+      try {
+        const db=await openDb();
+        if (revoked || session!==s) { db.close(); return; }
+        s.db=db;
+        s.secret=await storageKey(db);
+      } catch { /* No plaintext fallback. */ }
+      if (revoked || session!==s) return;
+      await Promise.all(['notifications','plan','pins'].map(name=>hydrate(s,'bettermeritogo.'+name+'.'+s.scope)));
+      if (revoked || session!==s) return;
       loadLog(s);
       planKey='bettermeritogo.plan.'+s.scope;
       snapshot=storedPlan();
@@ -2349,9 +2476,7 @@
       readPins();
       revision++;
       show();
-      const db = await openDb();
-      if (session !== s) { db.close(); return; }
-      s.db = db;
+      const db=s.db;
       const rows = await transaction(db,'readwrite',store=>{
         const cursor = store.openCursor();
         cursor.onsuccess = () => {
@@ -2363,7 +2488,13 @@
         return store.getAll(IDBKeyRange.bound([s.scope,''],[s.scope,'\uffff']));
       });
       if (session !== s) return;
-      for (const row of rows) if (row.time >= Date.now()-retention && apiPath.test(row.path)) restore(row);
+      for (const row of rows) if (row.time >= Date.now()-retention && apiPath.test(row.path)) {
+        try {
+          const article=await unseal(s,s.scope+row.path,row);
+          if (session!==s || s.paused) return;
+          restore(article);
+        } catch { /* Refetch a damaged cache entry. */ }
+      }
     } catch {
       s.db?.close();
       s.db = null;
@@ -2421,7 +2552,11 @@
       const row = article(path,data);
       restore(row);
       if (s.db) {
-        try { await transaction(s.db,'readwrite',store=>store.put({...row,scope:s.scope})); }
+        try {
+          const sealed=await seal(s,s.scope+path,row);
+          if (session!==s || s.paused) return false;
+          await transaction(s.db,'readwrite',store=>store.put({...sealed,scope:s.scope,path,time:row.time}));
+        }
         catch { s.db?.close(); s.db = null; }
       }
       return session === s;
@@ -2451,11 +2586,11 @@
       (errors?' · nie udało się odczytać: '+errors:''));
   }
   async function sync() {
-    if (!site || checking || (document.hidden && !desktopActive()) || !bar.isConnected) return;
+    if (revoked || !site || checking || (document.hidden && !desktopActive()) || !bar.isConnected) return;
     checking = true;
     try {
       const key = await identity();
-      if (!bar.isConnected) return;
+      if (revoked || !bar.isConnected) return;
       if (!key) {
         if (session) resetIndex();
         info('Brak kontekstu API · dostępny odczyt ręczny');
@@ -2497,6 +2632,18 @@
       info('Indeks wyczyszczony · odświeżanie wstrzymane do ponownego skanowania lub przeładowania');
     } catch { info('Nie udało się usunąć indeksu'); }
   };
+  function deactivate(message) {
+    revoked=true;
+    resetIndex();
+    bar.remove();
+    document.querySelectorAll('.vue-grid-layout.mg-university-hidden,.vue-grid-layout.mg-grid')
+      .forEach(grid=>grid.classList.remove('mg-university-hidden','mg-grid'));
+    const status=make('p',message+' Odśwież stronę, aby ponownie włączyć dodatek.');
+    status.id='mg-consent';
+    status.setAttribute('role','status');
+    document.body.append(status);
+    setTimeout(()=>status.remove(),10000);
+  }
   clearAll.onclick = async () => {
     if (!confirmClearAll) {
       confirmClearAll = true;
@@ -2506,6 +2653,7 @@
       return;
     }
     resetClearAll();
+    revoked=true;
     clearAll.disabled = true;
     stopMoodle();
     const wipeId=crypto.randomUUID();
@@ -2532,6 +2680,7 @@
       s.dates?.clear();
     }
     stop();
+    privateData.clear();
     let failed = !await wiped;
     try {
       for (const k of Object.keys(localStorage)) {
@@ -2547,38 +2696,18 @@
       if (typeof indexedDB !== 'undefined') {
         await new Promise(resolve => {
           const req = indexedDB.deleteDatabase('meritogo-search-v1');
-          req.onsuccess = req.onerror = req.onblocked = () => resolve();
+          req.onsuccess = () => resolve();
+          req.onerror = req.onblocked = () => { failed=true; resolve(); };
         });
       }
     } catch { failed = true; }
     finally { clearAll.disabled = false; }
-    const stillSame = s && session === s;
-    prefs = defaults();
-    collapsed = false;
-    hotkey = defaultKey;
-    recording = false;
-    paintKey();
-    resetIndex();
-    if (stillSame) {
-      session = s;
-      s.moodleEnabled=s.moodleLogin=false;
-      s.planNext = 0;
-      if (s.scope) {
-        logKey = 'bettermeritogo.notifications.' + s.scope;
-        planKey = 'bettermeritogo.plan.' + s.scope;
-        pinKey = 'bettermeritogo.pins.' + s.scope;
-      }
-    }
-    applyPrefs();
-    showOptions();
-    const msg = failed ?
-      'Część danych mogła pozostać w pamięci przeglądarki. Wyczyść dane witryny meritogo.pl.' :
-      'Usunięto wszystkie lokalne dane dodatku. Odświeżanie wstrzymane do skanowania lub przeładowania.';
-    feedback.textContent = notice.textContent = msg;
-    info('Dane dodatku usunięte · odświeżanie wstrzymane');
+    deactivate(failed ?
+      'Część danych mogła pozostać w pamięci przeglądarki. Wyczyść dane witryny meritogo.pl i sprawdź powiązanie Moodle.' :
+      'Usunięto wszystkie lokalne dane dodatku.');
   };
   // Only informational pages persist. Never open individual messages or actions.
-  const readable = path => Object.hasOwn(routes,path) ||
+  const readable = path => (Object.hasOwn(routes,path) && !path.startsWith('/finances/')) ||
     /^\/(knowledge-base\?category=[\w-]+|page\?id=[\da-f-]{36}|page\/[\w-]+)$/i.test(path);
   const pending = new Set();
   function stop() {
@@ -2631,6 +2760,7 @@
     });
   }
   scan.onclick = async event => {
+    if (revoked) return;
     if (running) { stop(); return; }
     running = manual = true;
     if (session) {
@@ -2679,6 +2809,7 @@
   toggle.onclick = () => { prefs.original=!original; savePrefs(); applyPrefs(); };
   let path;
   function refresh() {
+    if (revoked) return;
     const main = document.querySelector('main');
     const grid = main?.querySelector('.grid__container .vue-grid-layout');
     const anchor = grid || main?.querySelector('h1');

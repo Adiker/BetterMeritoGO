@@ -2,6 +2,8 @@
 
 [Instalacja](../README.pl.md#instalacja) · [Prywatność](../PRIVACY.md)
 
+Przy pierwszym uruchomieniu wybierz **Zgadzam się i włączam** lub **Nie teraz**. Zgoda obejmuje konta w tym profilu przeglądarki. Usunięcie wszystkich danych dodatku wyłącza go do ponownego wyrażenia zgody po odświeżeniu strony.
+
 ## Mój pulpit
 
 Na stronie głównej wybierz **Dostosuj pulpit** lub **Ustawienia → Mój pulpit**. Zaznacz widoczne kafelki, ustaw ich kolejność strzałkami i wybierz, które mają być szerokie. Na wąskim ekranie wszystkie zajmują pełną szerokość. Zmiany zapisują się w profilu przeglądarki. Ustawienia układu są wspólne dla kont. Dane kafelków pochodzą z aktywnego kontekstu.
@@ -99,11 +101,11 @@ Przycisk **Ustawienia** otwiera panel z automatycznym zapisem. „Gotowe” zamy
 - Zapisany wykładowca zachowuje przyciski profilu i kalendarza. Przypięta wiadomość otwiera podgląd, również po przeniesieniu jej do archiwum, jeśli portal zachowa identyfikator.
 - W ustawieniach można dodać nazwę i własny adres HTTPS. Nie podawaj linków zawierających tokeny, dane logowania lub tymczasowe uprawnienia. Własne odnośniki są dostępne również w zakresie globalnym.
 - Ulubione są powiązane z bieżącym użytkownikiem, kontekstem i językiem portalu. Dodatek zapisuje odwołania do wyników, a nie kopie ich treści. Pozycje pojawiają się po załadowaniu odpowiednich modułów. Wyniki poza indeksem, np. wydarzenia spoza zakresu planu, można usunąć w ustawieniach.
-- localStorage domeny meritogo.pl przechowuje preferencje, identyfikatory ulubionych, nazwy i adresy własnych linków. Dane nie są szyfrowane, są dostępne dla skryptów tej witryny i pozostają po wylogowaniu. „Wyczyść indeks” nie usuwa ulubionych. Wyczyszczenie danych witryny w przeglądarce usuwa również preferencje i ulubione.
+- localStorage domeny meritogo.pl przechowuje preferencje, identyfikatory ulubionych, nazwy i adresy własnych linków. Dane są dostępne dla skryptów tej witryny i pozostają po wylogowaniu. „Wyczyść indeks” nie usuwa ulubionych. Wyczyszczenie danych witryny w przeglądarce usuwa również preferencje i ulubione.
 
 ## Dane lokalne
 
-Indeks `meritogo-search-v1` znajduje się w IndexedDB domeny meritogo.pl. Skrypty tej domeny mają do niego dostęp. Klucz rozdziela użytkowników, konteksty i języki, ale nie szyfruje treści. Po wylogowaniu wpisy na dysku mogą pozostać. Wszystkie dane zapisane przez dodatek (preferencje, skrót, ulubione, plan, historię i indeks) możesz usunąć dwuetapowym przyciskiem **Ustawienia → Dane i prywatność → Usuń wszystkie dane dodatku** bez wylogowywania z MeritoGO lub przez wyczyszczenie danych witryny w przeglądarce (co może również zakończyć sesję).
+Indeks `meritogo-search-v1` znajduje się w IndexedDB domeny meritogo.pl. Skrypty tej domeny mają do niego dostęp. Treści indeksu, ulubione, plan i historia są szyfrowane algorytmem AES-GCM. Skrypty portalu mogą użyć klucza z tej samej bazy. Starsze zapisy są szyfrowane po otwarciu odpowiedniego konta, kontekstu i języka. Po wylogowaniu wpisy na dysku mogą pozostać. Wszystkie dane zapisane przez dodatek (preferencje, skrót, ulubione, plan, historię i indeks) możesz usunąć dwuetapowym przyciskiem **Ustawienia → Dane i prywatność → Usuń wszystkie dane dodatku** bez wylogowywania z MeritoGO lub przez wyczyszczenie danych witryny w przeglądarce (co może również zakończyć sesję).
 
 Dodatek sprawdza aktualność wpisów w widocznej karcie. Odświeża treść po 30 minutach. Przy otwieraniu indeksu usuwa wpisy starsze niż doba. Przy niedostępnym API mogą być widoczne wcześniejsze wyniki. Dane z widoków prywatnych i ręcznego skanowania ramek pozostają w pamięci karty z wyjątkiem opisanego wyżej zapisu planu.
 

@@ -487,3 +487,18 @@ html[data-darkreader-mode]:not([data-darkreader-scheme="light"]) #mg-tools #mg-p
 #mg-tools #mg-moodle-status:empty {display:none}
 #mg-tools .mg-moodle-actions {display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 #mg-tools #mg-cards [data-card=moodle] .mg-card-line {overflow-wrap:anywhere}
+
+#mg-consent {
+  position:fixed; z-index:2147483647; bottom:16px; left:50%; transform:translateX(-50%);
+  width:min(580px,94vw); max-height:90vh; overflow:auto; box-sizing:border-box;
+  background:white; color:#183358; padding:20px; border:1px solid #a2b5cb;
+  border-radius:14px; box-shadow:0 6px 30px #10294840; font:15px/1.5 system-ui,sans-serif;
+}
+#mg-consent strong { font-size:18px }
+#mg-consent p { margin:10px 0 }
+#mg-consent a { color:#164e98; display:block; text-decoration:underline }
+#mg-consent button {
+  background:#174c95; color:white; cursor:pointer; padding:10px 14px; font:inherit;
+  border:1px solid #174c95; border-radius:8px; margin:12px 8px 0 0;
+}
+#mg-consent button:last-child { background:white; color:#174c95 }

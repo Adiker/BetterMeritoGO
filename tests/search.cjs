@@ -12,7 +12,7 @@ function tab(userId,extra={},storage={}) {
   w.HTMLDialogElement.prototype.close ??= function(){this.open=false;};
   w.Date.now = () => now;
   Object.defineProperty(w.crypto,'subtle',{value:crypto.subtle});
-  Object.assign(w,{indexedDB,IDBKeyRange,TextEncoder});
+  Object.assign(w,{indexedDB,IDBKeyRange,TextEncoder,TextDecoder});
   function data(value) {
     calls++;
     if (broken) throw Error('offline');
@@ -30,6 +30,7 @@ function tab(userId,extra={},storage={}) {
   w.addEventListener('bmg-moodle',({detail:{id}})=>{
     w.dispatchEvent(new w.CustomEvent('bmg-moodle-result',{detail:{id,state:'off'}}));
   });
+  w.localStorage.setItem('bettermeritogo.consent.v1','yes');
   w.eval(script);
   return {
     w,doc,
@@ -49,6 +50,14 @@ function tab(userId,extra={},storage={}) {
   };
 }
 (async()=>{
+  const first=new JSDOM('<main><h1>Pulpit</h1></main>',{url:'https://meritogo.pl/',runScripts:'outside-only'}).window;
+  first.eval(script);
+  first.document.querySelector('#mg-consent button').click();
+  assert(!first.document.querySelector('#mg-tools'));
+  first.document.querySelector('#mg-consent button:last-child').click();
+  assert(!first.document.querySelector('#mg-consent'));
+  assert.equal(first.localStorage.length,0);
+  first.close();
   let t=tab(1);
   await t.waitFor('Indeks lokalny');
   assert.match(t.search('wypozyczalnia1'),/Katalog/);
@@ -264,8 +273,17 @@ function tab(userId,extra={},storage={}) {
   select('archive');
   t.search('temat');
   assert.equal(t.doc.querySelectorAll('.mg-message').length,10);
+  await new Promise(resolve=>setTimeout(resolve,30));
   const saved=JSON.parse(JSON.stringify(t.w.localStorage));
   assert.doesNotMatch(JSON.stringify(saved),/Temat 113|Zażółć|Jan Testowy/);
+  assert.doesNotMatch(JSON.stringify(saved),/Mój portal|example.org/);
+  const slot=Object.keys(saved).find(k=>k.startsWith('bettermeritogo.pins.'));
+  assert(JSON.parse(saved[slot]).bytes);
+  const legacy=tab(3,{},{[slot]:JSON.stringify([{id:'link:1',url:'https://example.org/',name:'Legacy'}])});
+  await legacy.waitFor('Indeks lokalny');
+  assert.match(legacy.doc.querySelector('#mg-favorites').textContent,/1/);
+  assert(JSON.parse(legacy.w.localStorage.getItem(slot)).bytes);
+  legacy.w.close();
   const other=tab(4,{},saved);
   await other.waitFor('Indeks lokalny');
   assert.equal(other.doc.querySelector('#mg-favorites').textContent,'★ Ulubione · 0');
@@ -387,6 +405,7 @@ function tab(userId,extra={},storage={}) {
   assert.match(find('#mg-bell').textContent,/1/);
   find('.mg-sources button:last-child').click();
   checkCount(0);
+  await new Promise(resolve=>setTimeout(resolve,30));
   const local=saveCenter();
   assert.doesNotMatch(JSON.stringify(local),/Test prywatny|Prywatna treść|Celująca|Testowy kurs/);
   t.w.close();
@@ -959,15 +978,16 @@ function tab(userId,extra={},storage={}) {
   find('#mg-preferences').click();
   clearAllBtn.click();
   clearAllBtn.click();
-  await t.waitFor('Dane dodatku usunięte');
-  const remainingKeys=Object.keys(t.w.localStorage);
-  assert(!remainingKeys.some(k=>k==='mg-search-shortcut-v1' || k.startsWith('bettermeritogo.')));
+  for(let i=0;i<200 && find('#mg-tools');i++) await new Promise(resolve=>setTimeout(resolve,10));
+  assert.equal(find('#mg-tools'),null);
+  assert.match(find('#mg-consent').textContent,/Usunięto wszystkie lokalne dane dodatku/);
+  assert(!Object.keys(t.w.localStorage).some(k=>k==='mg-search-shortcut-v1' || k.startsWith('bettermeritogo.')));
   assert.equal(t.w.localStorage.getItem('portal-theme'),'dark');
-  assert.equal(t.search('wypozyczalnia61'),'');
-  assert.match(find('#mg-notice').textContent,/Usunięto wszystkie lokalne dane dodatku/);
-  // Cross-tab full storage clear resets shortcut and preferences cleanly.
-  t.w.dispatchEvent(new t.w.StorageEvent('storage',{key:null}));
-  assert.match(find('#mg-panel .mg-shortcut button').textContent,/Alt \+ K/);
+  assert(!(await indexedDB.databases()).some(db=>db.name==='meritogo-search-v1'));
+  t.w.close();
+
+  t=tab(63);
+  await t.waitFor('Indeks lokalny');
   // Accessibility attributes and focus preservation in #mg-board during unrelated DOM mutations.
   assert.equal(find('#mg-preferences').getAttribute('aria-haspopup'),'dialog');
   assert.equal(find('#mg-plan-button').getAttribute('aria-haspopup'),'dialog');
@@ -980,6 +1000,8 @@ function tab(userId,extra={},storage={}) {
   t.doc.querySelector('main').append(noteNode);
   await new Promise(resolve=>setTimeout(resolve,360));
   assert.equal(t.doc.activeElement,boardBtn);
+  t.w.dispatchEvent(new t.w.StorageEvent('storage',{key:null}));
+  assert.equal(find('#mg-tools'),null);
   t.w.close();
 
   // Malformed mail pagination metadata fails safely without throwing uncaught errors.

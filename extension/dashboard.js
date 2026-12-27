@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  if (window !== top || document.querySelector('#mg-tools')) return;
+  if (location.hostname === 'moodle2.e-wsb.pl' || window !== top || document.querySelector('#mg-tools')) return;
   const site = location.hostname === 'meritogo.pl';
   const fold = text => text.toLowerCase().normalize('NFD')
     .replace(/\p{M}/gu, '').replaceAll('ł', 'l');
@@ -80,7 +80,7 @@
   scope.setAttribute('aria-label','Zakres wyszukiwania');
   for (const [value,label] of Object.entries({
     all:'Całe MeritoGO',favorites:'Ulubione',mail:'Wszystkie wiadomości',inbox:'Odebrane',archive:'Archiwum',
-    schedule:'Plan zajęć',people:'Wykładowcy',contacts:'Kontakty',grades:'Oceny i przedmioty'
+    schedule:'Plan zajęć',people:'Wykładowcy',contacts:'Kontakty',grades:'Oceny i przedmioty',moodle:'Moodle'
   })) {
     const option = make('option',label);
     option.value = value;
@@ -402,7 +402,7 @@
       option.hidden = option.disabled =
         (mode==='team' && !people) ||
         (['sender','unread','urgent'].includes(mode) && !inMail()) ||
-        (['asc','desc'].includes(mode) && !inMail() && !['all','schedule'].includes(scope.value));
+        (['asc','desc'].includes(mode) && !inMail() && !['all','schedule','moodle'].includes(scope.value));
     }
     if (sort.selectedOptions[0]?.disabled) sort.value='rank';
   }
@@ -989,7 +989,8 @@
   let previous;
   // Nuxt supplies the same API client and active context as the portal.
   function globals() {
-    const props = document.querySelector('#__nuxt')?.__vue_app__?.config?.globalProperties;
+    const page=typeof unsafeWindow==='undefined'?window:unsafeWindow;
+    const props = page.document.querySelector('#__nuxt')?.__vue_app__?.config?.globalProperties;
     return props?.$nuxt || props;
   }
   const apiPath = /^\/(?:knowledge-base(?:\?category=([\w-]+))?|faq|page(?:\?id=([\da-f-]{36})|\/([\w-]+)))$/i;
@@ -1011,7 +1012,7 @@
   bar.append(badge,mailbox);
   // Preferences belong to this browser profile. Pins are scoped to a portal account.
   const prefKey = 'bettermeritogo.preferences.v1';
-  const cardNames={day:'Podsumowanie dnia',agenda:'Dzisiejsze zajęcia',inbox:'Nieprzeczytane wiadomości',changes:'Co nowego',saved:'Ulubione'};
+  const cardNames={day:'Podsumowanie dnia',agenda:'Dzisiejsze zajęcia',inbox:'Nieprzeczytane wiadomości',changes:'Co nowego',saved:'Ulubione',moodle:'Moodle'};
   const defaults = () => ({foldResults:false,board:true,university:true,desktop:false,push_mail:true,push_grades:true,push_plan:true,
     order:Object.keys(cardNames),hiddenCards:[],wide:['day'],start:'last',last:'all',page:20,monitor:true,tracking:true,compact:false,original:false,
     fuzzy:true,counts:true,sorts:{}});
@@ -1275,7 +1276,7 @@
     row.className='mg-result';
     if (item.preview!==undefined) row.append(messageCheckbox(item));
     row.append(element);
-    if (!id || !pinKey) return row;
+    if (item.moodle || !id || !pinKey) return row;
     const active=pins.has(id);
     const star=make('button',active?'★':'☆');
     star.className='mg-star';
@@ -2023,6 +2024,131 @@
       editor.append(line);
     }
   }
+  // The worker retains only the account binding. Imported results live in this tab.
+  const moodleOrigin='https://moodle2.e-wsb.pl';
+  const refreshMoodle=()=>requestMoodle(session?.moodleEnabled?'sync':'enable');
+  const disableMoodle=()=>requestMoodle('disable');
+  const moodleButton=action(moodleLabel(),refreshMoodle);
+  moodleButton.setAttribute('data-mg-moodle-enable','');
+  const moodleClear=action('Wyłącz synchronizację Moodle',disableMoodle);
+  function loginLink() {
+    const link=make('a','Otwórz Moodle');
+    link.href=moodleOrigin+'/my/';
+    link.target='_blank';
+    link.rel='noopener noreferrer';
+    return link;
+  }
+  const moodleLogin=loginLink();
+  const moodleStatus=make('span');
+  moodleStatus.setAttribute('role','status');
+  moodleStatus.id='mg-moodle-status';
+  moodleLogin.hidden=moodleClear.hidden=true;
+  moodleButton.hidden=!site;
+  panel.append(moodleButton,moodleClear,moodleLogin,moodleStatus);
+  let moodleJob=null;
+  function moodleRows(rows) {
+    if (!Array.isArray(rows) || rows.length>10000) throw Error();
+    const unique=new Map();
+    for (const row of rows) {
+      const {kind,id,time}=row;
+      const name=plainText(row.name), course=plainText(row.course);
+      if (!Number.isSafeInteger(id) || id<1 || typeof name!=='string' || !clean(name) ||
+          name.length>500 || !['course','assign','quiz'].includes(kind)) throw Error();
+      const lesson=kind==='course';
+      if (!lesson && (!Number.isSafeInteger(time) || time<=0 || time>8640000000000000 ||
+          typeof course!=='string' || course.length>500)) throw Error();
+      const path=moodleOrigin+(lesson?'/course/':'/mod/'+kind+'/')+'view.php?id='+id;
+      const label=lesson?'Kurs':kind==='quiz'?'Quiz':'Zadanie';
+      const meta=['Moodle',label,lesson?'':course,lesson?'':dateLabel(time)+' · '+clock(time)].filter(Boolean).join(' · ');
+      unique.set(path,{...record(path,name,'',meta),external:true,moodle:true,time:lesson?0:time});
+    }
+    return [...unique.values()].sort((a,b)=>(a.time||Infinity)-(b.time||Infinity)||byName(a,b));
+  }
+  function stopMoodle() {
+    if (moodleJob) {
+      clearTimeout(moodleJob.timer);
+      moodleJob=null;
+    }
+    moodleButton.disabled=false;
+  }
+  function moodleLabel(s) {
+    return s?.moodleEnabled?'Odśwież Moodle':'Włącz synchronizację Moodle';
+  }
+  function paintMoodle() {
+    moodleButton.textContent=moodleLabel(session);
+    moodleButton.toggleAttribute('data-mg-moodle-enable',!session?.moodleEnabled);
+    moodleClear.hidden=!session?.moodleEnabled;
+    moodleLogin.hidden=!session?.moodleLogin;
+    revision++;
+    show();
+    drawBoard();
+  }
+  function requestMoodle(op) {
+    const s=session;
+    if (!s?.scope || s.paused || !s.ready || (moodleJob && op!=='disable')) return;
+    stopMoodle();
+    const id=crypto.randomUUID();
+    moodleJob={id,s,op,timer:setTimeout(()=>finishMoodle({id,state:'error'}),30000)};
+    moodleButton.disabled=true;
+    if (op!=='sync' || s.moodleEnabled) moodleStatus.textContent=op==='disable'?'Wyłączanie synchronizacji…':'Sprawdzanie Moodle…';
+    drawBoard();
+    window.dispatchEvent(new CustomEvent('bmg-moodle',{detail:{op,id,scope:s.scope}}));
+  }
+  window.addEventListener('bmg-moodle-changed',()=>{
+    if (!session || ['enable','disable'].includes(moodleJob?.op)) return;
+    stopMoodle();
+    session.moodleNext=0;
+    session.moodleEnabled=session.moodleLogin=false;
+    sets.delete('moodle');
+    moodleStatus.textContent='';
+    paintMoodle();
+    void sync();
+  });
+  window.addEventListener('bmg-moodle-result',event=>void finishMoodle(event.detail));
+  async function finishMoodle(data) {
+    const job=moodleJob;
+    if (!job || job.id!==data?.id || job.finishing) return;
+    job.finishing=true;
+    const {s,op}=job;
+    const key=await identity().catch(()=>null);
+    if (job!==moodleJob) return;
+    stopMoodle();
+    if (s!==session || s.paused) return;
+    if (s.key!==key || !bar.isConnected) {
+      sets.delete('moodle');
+      moodleStatus.textContent='';
+      s.moodleNext=0;
+      paintMoodle();
+      return;
+    }
+    let state=data.state;
+    if (state==='ok') {
+      try { sets.set('moodle',moodleRows(data.rows)); }
+      catch { state='error'; }
+    }
+    if (state!=='ok') sets.delete('moodle');
+    s.moodleEnabled=state==='off'?false:data.enabled??s.moodleEnabled;
+    s.moodleLogin=state==='login' || state==='changed';
+    s.moodleNext=Date.now()+(['ok','off'].includes(state)?ttl:5*60000);
+    if (state==='ok') {
+      const rows=sets.get('moodle'), count=rows.filter(row=>row.time).length;
+      moodleStatus.textContent='Kursy: '+(rows.length-count)+' · Terminy: '+count+' · Synchronizacja '+dateLabel(Date.now())+' o '+clock(Date.now());
+    } else if (state==='off') {
+      if (op!=='sync' || s.moodleEnabled) moodleStatus.textContent=op==='disable'?'Synchronizacja Moodle wyłączona.':'';
+    } else if (state==='login') {
+      moodleStatus.textContent='Sprawdź logowanie do Moodle i wróć do tej karty.';
+    } else if (state==='changed') {
+      moodleStatus.textContent='Zmieniono konto Moodle. Przywróć poprzednie konto lub wyłącz synchronizację i połącz ponownie.';
+    } else moodleStatus.textContent='Nie udało się odświeżyć Moodle. Sprawdź połączenie i dostęp dodatku do Moodle.';
+    paintMoodle();
+  }
+  function checkMoodle(s) {
+    if (!moodleJob && s.ready && !s.paused && !document.hidden && Date.now()>=(s.moodleNext||0))
+      requestMoodle('sync');
+  }
+  document.addEventListener('visibilitychange',()=>{
+    if (!document.hidden && session?.moodleLogin && session.moodleEnabled) session.moodleNext=0;
+  });
   function drawBoard() {
     if (board.hidden) return;
     const now=Date.now(), start=midnight(now), end=shift(start,1);
@@ -2083,6 +2209,24 @@
         if (!pending.length) note('Brak nowych powiadomień.');
         for (const item of pending.slice(0,4)) line(item.label||item.change.title,
           sources[item.kind]+' · '+dateLabel(item.at)+' · '+clock(item.at),()=>{source=item.kind;onlyNew=true;bell.click();});
+      } else if (key==='moodle') {
+        const rows=sets.get('moodle');
+        const load=action(moodleLabel(session),refreshMoodle);
+        load.toggleAttribute('data-mg-moodle-enable',!session?.moodleEnabled);
+        load.disabled=!!moodleJob || !session?.ready || session.paused;
+        head.append(load);
+        note(moodleStatus.textContent || 'Włącz automatyczne pobieranie kursów i terminów na 30 dni z aktualnego konta Moodle. Wyniki będą dostępne dla skryptów MeritoGO.');
+        if (session?.moodleLogin) card.append(loginLink());
+        if (rows) {
+          const upcoming=rows.filter(item=>item.time>=now);
+          if (!upcoming.length) note('Brak nadchodzących terminów w pobranych danych.');
+          for (const item of upcoming.slice(0,3)) line(item.title,item.meta,null,item.path);
+          const controls=make('div');
+          controls.className='mg-moodle-actions';
+          controls.append(action('Kursy i terminy',()=>{field.value='';scope.value='moodle';scope.onchange();}));
+          card.append(controls);
+        }
+        if (session?.moodleEnabled) card.append(action('Wyłącz synchronizację',disableMoodle));
       } else if (key==='saved') {
         head.append(action('Wszystkie',()=>{field.value='';scope.value='favorites';scope.onchange();field.focus();}));
         const saved=pins.size?[...pinnedItems()].slice(0,5):[];
@@ -2136,6 +2280,12 @@
     closePreview();
     resetFilters();
     sets.clear();
+    stopMoodle();
+    moodleStatus.textContent='';
+    moodleClear.hidden=moodleLogin.hidden=true;
+    moodleButton.textContent=moodleLabel();
+    moodleButton.setAttribute('data-mg-moodle-enable','');
+    cards.replaceChildren();
     mailbox.hidden = true;
     mailbox.textContent = '';
     scope.value = 'all';
@@ -2313,7 +2463,7 @@
       }
       if (session?.key !== key) await connect(key);
       const s = session;
-      if (s?.ready && !s.paused) {void checkPlan();void privateSync(s,false,document.hidden);}
+      if (s?.ready && !s.paused) {checkMoodle(s);void checkPlan();void privateSync(s,false,document.hidden);}
       if (document.hidden) return;
       if (s?.ready && !s.paused && !autoJob && !manual && Date.now()>=s.next) {
         autoJob = update(s).finally(()=>{ autoJob = null; });
@@ -2357,6 +2507,19 @@
     }
     resetClearAll();
     clearAll.disabled = true;
+    stopMoodle();
+    const wipeId=crypto.randomUUID();
+    const wiped=new Promise(resolve=>{
+      const finish=ok=>{
+        clearTimeout(timer);
+        window.removeEventListener('bmg-moodle-result',receive);
+        resolve(ok);
+      };
+      const receive=e=>{if (e.detail?.id===wipeId) finish(e.detail.state==='off');};
+      const timer=setTimeout(()=>finish(false),2500);
+      window.addEventListener('bmg-moodle-result',receive);
+      window.dispatchEvent(new CustomEvent('bmg-moodle',{detail:{op:'wipe',id:wipeId}}));
+    });
     const s = session;
     if (s) {
       s.paused = true;
@@ -2369,7 +2532,7 @@
       s.dates?.clear();
     }
     stop();
-    let failed = false;
+    let failed = !await wiped;
     try {
       for (const k of Object.keys(localStorage)) {
         if (k === keyName || k.startsWith('bettermeritogo.')) localStorage.removeItem(k);
@@ -2398,6 +2561,7 @@
     resetIndex();
     if (stillSame) {
       session = s;
+      s.moodleEnabled=s.moodleLogin=false;
       s.planNext = 0;
       if (s.scope) {
         logKey = 'bettermeritogo.notifications.' + s.scope;

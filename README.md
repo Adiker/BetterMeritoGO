@@ -17,6 +17,12 @@ BetterMeritoGO is an unofficial browser extension for [MeritoGO](https://meritog
 | Notifications | Review new messages, grade updates and timetable changes in one place. Optional desktop alerts work while a signed-in portal tab stays open. |
 | Favorites | Star results or add your own HTTPS links for quick access from the dashboard. |
 
+## Moodle
+
+Sign in to [Moodle](https://moodle2.e-wsb.pl/my/) and select **Włącz synchronizację Moodle** once on the MeritoGO dashboard or under **Narzędzia**. The extension loads visible courses and the next 30 days of assignment deadlines and quiz closures on page load and every 30 minutes while the tab is visible. Search with **Alt + K** or select **Kursy i terminy**. If your session expires, sign in again and return to MeritoGO.
+
+The browser remembers one account pairing. Results stay in tab memory and are visible to scripts on meritogo.pl. **Wyłącz synchronizację** removes the pairing and results.
+
 ## Installation
 
 1. [Download the source ZIP](https://github.com/Adiker/BetterMeritoGO/archive/refs/heads/main.zip) and extract it to a folder you can keep.
@@ -24,11 +30,11 @@ BetterMeritoGO is an unofficial browser extension for [MeritoGO](https://meritog
 3. Click **Load unpacked** and select the extracted **`extension/`** folder containing `manifest.json`.
 4. Open or reload [MeritoGO](https://meritogo.pl/) and sign in. Choose **Dostosuj pulpit** to arrange your dashboard.
 
-To update, replace the files in the same folder, reload the extension and refresh the portal tab. If you use the [userscript](meritogo.user.js) instead, your manager must allow page-context execution. Enable only one version at a time.
+To update, replace the files in the same folder, reload the extension and refresh the portal tab. If you use the [userscript](meritogo.user.js) instead, your manager must support `unsafeWindow`, GM storage and `GM_xmlhttpRequest` with access to moodle2.e-wsb.pl. Enable only one version at a time.
 
 ## Data and privacy
 
-BetterMeritoGO uses your existing portal session with no developer-operated backend, analytics or ads. Some data, including favorites and timetable history, can remain in the browser after sign-out and is accessible to scripts on meritogo.pl. You can delete all local extension data at any time via **Ustawienia → Dane i prywatność → Usuń wszystkie dane dodatku** (or clear meritogo.pl site data on a shared computer). See [Privacy](PRIVACY.md) for storage details and controls.
+BetterMeritoGO uses your existing portal session with no developer-operated backend, analytics or ads. Some data, including favorites and timetable history, can remain in the browser after sign-out and is accessible to scripts on meritogo.pl. You can delete all local extension data at any time via **Ustawienia → Dane i prywatność → Usuń wszystkie dane dodatku** (clearing meritogo.pl site data alone leaves the Moodle pairing intact). See [Privacy](PRIVACY.md) for storage details and controls.
 
 ## Contributing
 

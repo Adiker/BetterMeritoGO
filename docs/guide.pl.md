@@ -106,3 +106,12 @@ Przycisk **Ustawienia** otwiera panel z automatycznym zapisem. „Gotowe” zamy
 Indeks `meritogo-search-v1` znajduje się w IndexedDB domeny meritogo.pl. Skrypty tej domeny mają do niego dostęp. Klucz rozdziela użytkowników, konteksty i języki, ale nie szyfruje treści. Po wylogowaniu wpisy na dysku mogą pozostać. Wszystkie dane zapisane przez dodatek (preferencje, skrót, ulubione, plan, historię i indeks) możesz usunąć dwuetapowym przyciskiem **Ustawienia → Dane i prywatność → Usuń wszystkie dane dodatku** bez wylogowywania z MeritoGO lub przez wyczyszczenie danych witryny w przeglądarce (co może również zakończyć sesję).
 
 Dodatek sprawdza aktualność wpisów w widocznej karcie. Odświeża treść po 30 minutach. Przy otwieraniu indeksu usuwa wpisy starsze niż doba. Przy niedostępnym API mogą być widoczne wcześniejsze wyniki. Dane z widoków prywatnych i ręcznego skanowania ramek pozostają w pamięci karty z wyjątkiem opisanego wyżej zapisu planu.
+
+## Moodle
+
+1. Sprawdź konto w [Moodle](https://moodle2.e-wsb.pl/my/). W MeritoGO wybierz **Włącz synchronizację Moodle** na kafelku lub w menu **Narzędzia**. Dane będą dostępne dla skryptów MeritoGO.
+2. Przy kolejnych otwarciach i odświeżeniach portalu synchronizacja rozpocznie się sama. Karta Moodle może być zamknięta. Widoczna karta MeritoGO pobiera dane co 30 minut. Po błędzie ponawia próbę po 5 minutach. Możesz też wybrać **Odśwież Moodle**.
+3. Kafelek pokazuje trzy najbliższe terminy. **Kursy i terminy** otwiera pełną listę. W oryginalnym układzie wybierz zakres **Moodle** w wyszukiwarce. Możesz szukać nazw kursów, zadań i quizów oraz sortować według daty.
+4. Dodatek pobiera widoczne kursy i terminy z osi czasu na najbliższe 30 dni. Moodle może pomijać ukończone aktywności. Pełny kalendarz sprawdzaj w Moodle.
+5. Gdy sesja wygaśnie, wybierz **Otwórz Moodle**, zaloguj się i wróć do MeritoGO. Zmiana konta Moodle blokuje odczyt przy następnej synchronizacji. Aby powiązać inne konto, wyłącz synchronizację i włącz ją ponownie.
+6. Powiązanie dotyczy jednego konta, kontekstu studiów i języka MeritoGO. Włączenie w innym kontekście zastępuje poprzednie powiązanie. **Narzędzia → Wyłącz synchronizację Moodle** usuwa powiązanie. Samo czyszczenie danych strony meritogo.pl pozostawia je w pamięci rozszerzenia lub menedżera skryptów.

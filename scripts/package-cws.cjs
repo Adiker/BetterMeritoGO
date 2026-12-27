@@ -47,10 +47,13 @@ function validateExtensionAndCollectFiles() {
   assert(typeof manifest.description === 'string' && manifest.description.trim().length > 0, 'manifest.description required');
 
   // Minimal permissions policy check
-  for (const forbidden of ['permissions', 'optional_permissions', 'host_permissions', 'externally_connectable', 'web_accessible_resources']) {
+  for (const forbidden of ['optional_permissions', 'externally_connectable', 'web_accessible_resources']) {
     assert(!(forbidden in manifest), `Unexpected manifest key "${forbidden}" — keep permissions minimal`);
   }
 
+  assert.deepEqual(manifest.permissions,['storage']);
+  assert.deepEqual(manifest.host_permissions,['https://moodle2.e-wsb.pl/*']);
+  assert.deepEqual(manifest.background,{service_worker:'moodle.js'});
   const expectedFiles = new Set(['manifest.json']);
 
   // Validate localized or direct description length (Chrome Web Store limit: 132 chars)
@@ -89,12 +92,12 @@ function validateExtensionAndCollectFiles() {
 
   // Validate content_scripts scope, world, minimum_chrome_version and script safety
   assert(Array.isArray(manifest.content_scripts) && manifest.content_scripts.length > 0, 'content_scripts required');
+  const matches=['https://meritogo.pl/*'];
+  assert.deepEqual(manifest.content_scripts.map(cs=>cs.matches),[matches,matches]);
   let usesMainWorld = false;
-  for (const cs of manifest.content_scripts) {
+  for (const cs of [...manifest.content_scripts,{matches,js:[manifest.background.service_worker]}]) {
     assert(Array.isArray(cs.matches) && cs.matches.length > 0, 'content_scripts.matches required');
-    for (const pattern of cs.matches) {
-      assert.equal(pattern, 'https://meritogo.pl/*', `Unexpected match pattern: ${pattern}`);
-    }
+
     if (cs.world === 'MAIN') usesMainWorld = true;
     for (const cssFile of cs.css || []) {
       const abs = path.join(EXT_DIR, cssFile);
@@ -128,10 +131,10 @@ function validateExtensionAndCollectFiles() {
   for (const relPath of ['build.sh', 'meritogo.user.js']) {
     const content = fs.readFileSync(path.join(ROOT, relPath), 'utf8');
     const lines = content.split('\n');
+    assert.deepEqual(lines.filter(line=>line.startsWith('// @match ')).map(line=>line.trim().split(/\s+/).at(-1)),matches);
     for (const [metaKey, expectedValue] of [
       ['name', manifest.name],
       ['version', manifest.version],
-      ['match', manifest.content_scripts[0].matches[0]],
     ]) {
       const line = lines.find(l => l.startsWith(`// @${metaKey} `));
       const actualValue = line?.split(/\s+/).slice(2).join(' ');

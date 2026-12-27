@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 cat <<'HEADER'
 // ==UserScript==
 // @name         BetterMeritoGO
-// @version      2.2.0
+// @version      2.2.1
 // @match        https://meritogo.pl/*
 // @connect      moodle2.e-wsb.pl
 // @grant        GM_xmlhttpRequest

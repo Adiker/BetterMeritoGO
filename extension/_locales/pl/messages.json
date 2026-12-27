@@ -1,6 +1,6 @@
 {
   "extensionDescription": {
-    "message": "Nieoficjalne rozszerzenie dla MeritoGO: wyszukiwarka poczty i zasobów, konfigurowalny pulpit, plan zajęć i powiadomienia.",
+    "message": "Nieoficjalny dodatek do MeritoGO. Przeszukuj pocztę i kursy Moodle, sprawdzaj plan zajęć, terminy zadań i quizów.",
     "description": "Short Polish description shown in Chrome Web Store and browser extension manager (max 132 characters)."
   }
 }

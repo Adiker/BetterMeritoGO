@@ -55,6 +55,17 @@ function validateExtensionAndCollectFiles() {
   assert.deepEqual(manifest.host_permissions,['https://moodle2.e-wsb.pl/*']);
   assert.deepEqual(manifest.background,{service_worker:'moodle.js'});
   const expectedFiles = new Set(['manifest.json']);
+  const storeDir = path.join(ROOT, 'docs/chrome-web-store');
+  const listing = fs.readFileSync(path.join(storeDir, 'listing.md'), 'utf8');
+  const assets = path.join(storeDir, 'assets');
+  const shots = ['1-dashboard', '2-search-mail', '3-timetable', '4-notifications', '5-moodle'];
+  for (const shot of shots) {
+    const file = path.join(assets, 'screenshot-' + shot + '.png');
+    assert.deepEqual(readPngDimensions(file), {width:1280, height:800}, file);
+    assert.equal(fs.readFileSync(file)[25], 2, 'Use RGB screenshots without alpha');
+  }
+  assert.deepEqual(readPngDimensions(path.join(assets, 'store-icon-128.png')), {width:128, height:128});
+  assert.deepEqual(readPngDimensions(path.join(assets, 'promo-small-440x280.png')), {width:440, height:280});
 
   // Validate localized or direct description length (Chrome Web Store limit: 132 chars)
   const msgMatch = /^__MSG_([A-Za-z0-9_@]+)__$/.exec(manifest.description);
@@ -72,6 +83,7 @@ function validateExtensionAndCollectFiles() {
       const entry = messages[msgMatch[1]];
       assert(entry && typeof entry.message === 'string' && entry.message.trim().length > 0, `Missing ${msgMatch[1]} in ${rel}`);
       assert(entry.message.length <= 132, `${rel} ${msgMatch[1]} exceeds 132 chars (${entry.message.length})`);
+      assert(listing.includes(entry.message), `Store listing differs from ${rel}`);
       expectedFiles.add(rel);
     }
   } else {

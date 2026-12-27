@@ -7,7 +7,7 @@ This document maps directly to the **Privacy practices** tab in the Chrome Web S
 ## 1. Single Purpose Description
 
 ```text
-Enhance the MeritoGO student portal (https://meritogo.pl/) with unified local search, a customizable dashboard, weekly timetable view, change history, and explicit mail read/unread controls.
+Enhance the MeritoGO student portal (https://meritogo.pl/) with unified local search, a customizable dashboard, weekly timetable view, change history, optional Moodle courses and deadlines, and explicit mail read/unread controls.
 ```
 
 ---
@@ -45,21 +45,21 @@ MeritoGO is a Nuxt/Vue single-page application that exposes its authenticated po
 | **Health information** | No | Not accessed or processed. |
 | **Financial and payment information** | No | Not accessed or processed (only static navigation route links such as `/finances/account` exist in the route list; no payment or account balance API is called). |
 | **Authentication information** | **Yes** | Uses the Moodle request verification key in memory only for same-site AJAX requests. No password collection or persistent token storage. Reuses the portal's existing signed-in Nuxt client and immediately clears in-memory state when a login/password form or `/login` / `/logout` route appears. |
-| **Personal communications** | **Yes** | Reads inbox and archive messages from the signed-in MeritoGO portal client into **tab memory only** for local search, plain-text preview, and explicit mark-read/unread actions. Only opaque message IDs (never subjects or bodies) are stored in `localStorage` for change detection when notification tracking is enabled. |
+| **Personal communications** | **Yes** | Reads inbox and archive messages from the signed-in MeritoGO portal client into **tab memory only** for local search, plain-text preview, and explicit mark-read/unread actions. Message IDs and change metadata (never subjects or bodies) are stored in `localStorage` for change detection when notification tracking is enabled. |
 | **Location** | No | Not accessed or processed. |
 | **Web history** | No | Does not collect or track browsing history outside `https://meritogo.pl/`. |
 | **User activity** | No | No analytics, click tracking, or telemetry. |
-| **Website content** | **Yes** | Imports course and activity names, IDs, types and deadlines into MeritoGO tab memory after opt-in. Reads MeritoGO portal pages, FAQs, knowledge base articles, grades, contacts, and weekly timetable events locally to power search, dashboard cards, ICS calendar export, and change history. Informational pages are cached in site IndexedDB for up to 24 hours; normalized timetable snapshots and grade comparison hashes (never raw grade values or message bodies) are stored locally in `localStorage` unless disabled or cleared by the user. |
+| **Website content** | **Yes** | Imports course and activity names, IDs, types and deadlines into MeritoGO tab memory after opt-in. Reads MeritoGO portal pages, FAQs, knowledge base articles, grades, contacts, and weekly timetable events locally to power search, dashboard cards, ICS calendar export, and change history. Informational pages are encrypted in site IndexedDB and pruned on open after 24 hours; normalized timetable snapshots and grade comparison hashes (never raw grade values or message bodies) are encrypted in site `localStorage` unless disabled or cleared by the user. |
 
 ---
 
 ## 4. Required Certifications
 
-Check all three Limited Use certifications in the Developer Dashboard:
+The publisher must review and confirm each applicable certification in the Developer Dashboard before submission.
 
-1. `[x]` **I do not sell or transfer user data to third parties, outside of the approved use cases.**
-2. `[x]` **I do not use or transfer user data for purposes that are unrelated to my item's single purpose.**
-3. `[x]` **I do not use or transfer user data to determine creditworthiness or for lending purposes.**
+1. `[ ]` **I do not sell or transfer user data to third parties, outside of the approved use cases.**
+2. `[ ]` **I do not use or transfer user data for purposes that are unrelated to my item's single purpose.**
+3. `[ ]` **I do not use or transfer user data to determine creditworthiness or for lending purposes.**
 
 ---
 

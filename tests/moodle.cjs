@@ -50,12 +50,13 @@ const scope=require('node:crypto').createHash('sha256').update(JSON.stringify([1
 async function page() {
   const {window:w}=new JSDOM('<div id="__nuxt"><main><h1>Pulpit</h1><a href="/knowledge-base">Baza</a></main></div>',
     {runScripts:'outside-only',pretendToBeVisual:true,url:portal});
-  Object.assign(w,{indexedDB,IDBKeyRange,TextEncoder});
+  Object.assign(w,{indexedDB,IDBKeyRange,TextEncoder,TextDecoder});
   Object.defineProperty(w.crypto,'subtle',{value:crypto.subtle});
   const find=s=>w.document.querySelector(s);
   const $user={getUserData:async()=>({userId:1,activeContext:{id:5}})};
   find('#__nuxt').__vue_app__={config:{globalProperties:{$user}}};
   w.chrome={runtime:{sendMessage:msg=>send(msg.op,msg.scope)},storage:{onChanged:{addListener(){}}}};
+  w.localStorage.setItem('bettermeritogo.consent.v1','yes');
   w.eval(script('bridge'));
   w.eval(script('dashboard'));
   const status=()=>find('#mg-moodle-status')?.textContent;

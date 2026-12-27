@@ -2,6 +2,12 @@
 
 All notable changes to BetterMeritoGO are documented in this file.
 
+## [2.2.1] — Unreleased
+
+- Ask for consent before reading portal data and stop the dashboard when local data is deleted.
+- Encrypt local search content, favorites, schedule and tracking records. Migrate legacy records on first use per scope.
+- Update Chrome Web Store descriptions, privacy disclosures, review instructions and Moodle screenshot.
+
 ## [2.2.0] — 2026-12-27
 
 - Added opt-in automatic Moodle synchronization, a dashboard card and searchable tab-local results. The extension uses local storage for the account pairing and host access to moodle2.e-wsb.pl for read-only requests.

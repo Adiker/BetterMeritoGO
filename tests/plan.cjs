@@ -65,7 +65,7 @@ async function integration() {
     const {window:v}=new JSDOM('<div id="__nuxt"><main><a href="/knowledge-base">KB</a><h1>Pulpit</h1></main></div>',{
       runScripts:'outside-only',pretendToBeVisual:true,url:'https://meritogo.pl/'
     });
-    Object.assign(v,{indexedDB,IDBKeyRange,TextEncoder});
+    Object.assign(v,{indexedDB,IDBKeyRange,TextEncoder,TextDecoder});
     Object.defineProperty(v.crypto,'subtle',{value:crypto.subtle});
     v.HTMLDialogElement.prototype.showModal ??= function(){this.open=true;};
     v.HTMLDialogElement.prototype.close ??= function(){this.open=false;};
@@ -83,6 +83,7 @@ async function integration() {
         getEventDetails:async()=>({lecturer:[{fullName:'Prof. Test'}]})
       }}
     }}}};
+    v.localStorage.setItem('bettermeritogo.consent.v1','yes');
     v.eval(script);
     for(let i=0;i<100 && !get('#mg-plan > small')?.textContent.startsWith('Odczyt');i++)await delay(10);
     assert.match(get('#mg-plan > small').textContent,/Odczyt/);
@@ -91,7 +92,7 @@ async function integration() {
   }
   let t=await load();
   const baseline=t.save();
-  assert.doesNotMatch(JSON.stringify(baseline),/DO_NOT_STORE/);
+  assert.doesNotMatch(JSON.stringify(baseline),/DO_NOT_STORE|A101|Prof\. Test/);
   assert.match(t.get('#mg-agenda').textContent,/Prof. Test/);
   t.v.close();
   room='B202';
@@ -102,6 +103,7 @@ async function integration() {
   assert.match(t.get('#mg-agenda').textContent,/A101 → B202/);
   assert.equal(t.get('#mg-plan-button').textContent,'Plan zajęć');
   assert.equal(t.get('#mg-bell').textContent,'Powiadomienia');
+  await delay(30);
   const stored=t.save();
   offline=true;
   t.get('#mg-plan header button:nth-of-type(2)').click();

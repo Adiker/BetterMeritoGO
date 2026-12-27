@@ -6,6 +6,8 @@ BetterMeritoGO is an unofficial browser extension for [MeritoGO](https://meritog
 
 **A Chrome Web Store release is planned.** For now, install the extension from this repository.
 
+On first use, review the data notice on MeritoGO and select **Zgadzam się i włączam** to start. **Nie teraz** leaves the extension inactive. Clearing all add-on data withdraws consent.
+
 ## What you can do
 
 | Feature | How it helps |

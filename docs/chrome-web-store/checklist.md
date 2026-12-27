@@ -1,43 +1,18 @@
-# Chrome Web Store Publication Checklist — BetterMeritoGO
+# Chrome Web Store submission
 
-Use this checklist before uploading `dist/bettermeritogo-2.2.0-chrome-web-store.zip` to the Chrome Web Store Developer Dashboard.
+## Release preparation
 
-## 1. Repository & Code Readiness
+- [ ] Run `npm ci`, `npm test`, `npm run build`, `npm run package` and `npm run validate:package` on Node.js 26. Check the generated diff and upload only the versioned extension ZIP from `dist/`.
+- [ ] Verify first use, decline, reload, search, timetable, Moodle opt-in and withdrawal on desktop and narrow screens in a clean Chrome profile. Check upgrade from 2.2.0 and both dashboard layouts.
+- [ ] Publish the matching [privacy notice](../../PRIVACY.md) and review instructions. Verify the public policy URL anonymously, including the Limited Use statement and retention details.
+- [ ] Check the release commit and CI artifact match the candidate. Keep the existing GitHub v2.2.0 release intact.
 
-- [x] `extension/manifest.json` uses Manifest V3, version `2.2.0`, `minimum_chrome_version: "111"`, `default_locale: "pl"`, localized `description` (<= 132 chars), `homepage_url`, and icons `16`, `32`, `48`, `128`.
-- [x] Content scripts run on `https://meritogo.pl/*`. The worker uses `storage` and host access to `https://moodle2.e-wsb.pl/*`.
-- [x] Zero remote code, zero `eval()` / `new Function()`, zero analytics/telemetry/ads.
-- [x] Clear unofficial branding in manifest descriptions, Settings dialog, icons, and store copy (no university trademarks or official logos).
-- [x] Privacy controls verified: `resetIndex()` purges personal dashboard cards on logout/session loss; Settings includes two-step **Usuń wszystkie dane dodatku** button.
-- [x] `build.sh` and generated `meritogo.user.js` match `manifest.json` (`name`, `version`, `match`).
-- [x] Automated test suite (`npm test`) passes with regression tests.
-- [x] Reproducible ZIP package builds and passes automated validation (`npm run package && npm run validate:package`).
-- [ ] Check Moodle login, consent, courses and deadlines with a signed-in university account.
-- [ ] Changes merged to `main` and pushed to GitHub so `PRIVACY.md` URL is up to date for reviewers.
+## Developer Dashboard
 
-## 2. Store Listing Assets (All Synthetic Data)
+- [ ] Verify developer registration, email, two-step verification, publisher identity and any required trader and regional declarations. Check item ownership and version before upload.
+- [ ] Use [listing](listing.md) for Polish and English descriptions, homepage and support. Check the store preview. Use [the icon](assets/store-icon-128.png), screenshots 1–4 and [Moodle](assets/screenshot-5-moodle.png). The [small promotional tile](assets/promo-small-440x280.png) is available separately.
+- [ ] Review [privacy practices](privacy-practices.md) against the actual form. Enter the public privacy URL, justify site access and storage, and confirm the certifications as publisher.
+- [ ] Add [test instructions](reviewer-guide.md). If reviewer access is required, arrange an authorized test account privately. Never provide a student's credentials. A synthetic demonstration video can supplement the instructions.
+- [ ] Confirm visibility, pricing and distribution countries, resolve dashboard warnings, then submit for review when authorized.
 
-- [x] Store icon `128×128` PNG (`docs/chrome-web-store/assets/store-icon-128.png`, 96×96 artwork + 16 px padding).
-- [x] Extension icons `16`, `32`, `48`, `128` PNG bundled inside `extension/icons/`.
-- [x] 5 screenshots `1280×800` PNG rendered with 100% fictional Polish student data (`docs/chrome-web-store/assets/screenshot-*.png`).
-- [x] Small promotional tile `440×280` PNG (`docs/chrome-web-store/assets/promo-small-440x280.png`).
-- [x] Polish and English store descriptions & short descriptions (`docs/chrome-web-store/listing.md`).
-- [ ] Optional: Record a 60–90 s unlisted demo video showing the UI on synthetic data and insert link in reviewer notes.
-
-## 3. Chrome Web Store Developer Dashboard Configuration
-
-- [ ] Developer account verified (one-time $5 registration fee paid, 2FA enabled, contact email verified in **Account** tab).
-- [ ] Upload `dist/bettermeritogo-2.2.0-chrome-web-store.zip` in **Package**.
-- [ ] Fill **Store listing** (Polish default + English localized listing) from `docs/chrome-web-store/listing.md`.
-- [ ] Select category **Workflow & Planning**.
-- [ ] Upload screenshots and small promo tile from `docs/chrome-web-store/assets/`.
-- [ ] Fill **Privacy practices** (Single Purpose, host & `world: "MAIN"` justification, Remote Code = No, Data Usage checkboxes, 3 Limited Use certifications, Privacy Policy URL) from `docs/chrome-web-store/privacy-practices.md`.
-- [ ] Paste reviewer instructions (including demo video link) from `docs/chrome-web-store/reviewer-guide.md`.
-- [ ] Set **Distribution** visibility (Public, regions: All regions or Poland/EU as desired) and submit for review.
-
-## 4. Post-Approval Follow-up
-
-- [ ] Verify the live Chrome Web Store listing renders icons, screenshots, and localized Polish/English descriptions properly.
-- [ ] Install the published extension from Chrome Web Store in a clean Chrome profile and verify behavior on `https://meritogo.pl/`.
-- [ ] Update `README.md` and `README.pl.md` installation sections with the live Chrome Web Store link.
-- [ ] Create Git tag `v2.2.0` and GitHub Release (only when ready to publish).
+See [publishing](https://developer.chrome.com/docs/webstore/publish), [listing](https://developer.chrome.com/docs/webstore/cws-dashboard-listing) and [review access](https://developer.chrome.com/docs/webstore/cws-dashboard-test-instructions).

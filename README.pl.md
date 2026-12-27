@@ -6,6 +6,8 @@ BetterMeritoGO to nieoficjalny dodatek do przeglądarki dla użytkowników [Meri
 
 **Planujemy publikację w Chrome Web Store.** Na razie dodatek można zainstalować z tego repozytorium.
 
+Przy pierwszym uruchomieniu przeczytaj informację o danych w MeritoGO i wybierz **Zgadzam się i włączam**. Po wybraniu **Nie teraz** dodatek pozostaje nieaktywny. Usunięcie wszystkich danych dodatku wycofuje zgodę.
+
 ## Co potrafi dodatek?
 
 | Funkcja | Możliwości |

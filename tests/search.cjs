@@ -27,6 +27,9 @@ function tab(userId,extra={},storage={}) {
   };
   doc.querySelector('#__nuxt').__vue_app__ = {config:{globalProperties:{$nuxt:{$user,$api:{contents,...extra}}}}};
   for(const [k,v] of Object.entries(storage)) w.localStorage.setItem(k,v);
+  w.addEventListener('bmg-moodle',({detail:{id}})=>{
+    w.dispatchEvent(new w.CustomEvent('bmg-moodle-result',{detail:{id,state:'off'}}));
+  });
   w.eval(script);
   return {
     w,doc,
@@ -343,10 +346,10 @@ function tab(userId,extra={},storage={}) {
   find('#mg-test-desktop').click();
   assert.match(notices[0].options.body,/testowe/);
   const cardIds=()=>Array.from(t.doc.querySelectorAll('#mg-cards article'),c=>c.dataset.card);
-  assert.deepEqual(cardIds(),['day','agenda','inbox','changes','saved']);
+  assert.deepEqual(cardIds(),['day','agenda','inbox','changes','saved','moodle']);
   find('#mg-card-editor > div button:last-child').click();
   find('#mg-card-editor input').click();
-  assert.deepEqual(cardIds(),['day','inbox','changes','saved']);
+  assert.deepEqual(cardIds(),['day','inbox','changes','saved','moodle']);
   find('#mg-card-editor > div:nth-child(2) label:nth-child(2) input').click();
   assert(!find('[data-card=day]').classList.contains('mg-wide'));
   find('#mg-pref-board').click();
@@ -391,7 +394,7 @@ function tab(userId,extra={},storage={}) {
   checkCount(0);
   t.w.close();
   await centerTab(local);
-  assert.deepEqual(cardIds(),['day','inbox','changes','saved']);
+  assert.deepEqual(cardIds(),['day','inbox','changes','saved','moodle']);
   assert(!find('[data-card=day]').classList.contains('mg-wide'));
   t.w.Notification=MockNotification;
   find('#mg-pref-push_grades').click();

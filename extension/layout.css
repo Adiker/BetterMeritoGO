@@ -483,3 +483,7 @@ html[data-darkreader-mode]:not([data-darkreader-scheme="light"]) #mg-tools #mg-p
   border-bottom:2px solid currentColor;transform:translateY(-2px) rotate(45deg);
 }
 #mg-collapse[aria-expanded=true]::after {transform:translateY(2px) rotate(225deg)}
+#mg-tools #mg-moodle-status:not(:empty) {flex:1 0 100%;overflow-wrap:anywhere}
+#mg-tools #mg-moodle-status:empty {display:none}
+#mg-tools .mg-moodle-actions {display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+#mg-tools #mg-cards [data-card=moodle] .mg-card-line {overflow-wrap:anywhere}

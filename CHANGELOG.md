@@ -2,6 +2,10 @@
 
 All notable changes to BetterMeritoGO are documented in this file.
 
+## [2.2.0] — Unreleased
+
+- Added opt-in automatic Moodle synchronization, a dashboard card and searchable tab-local results. The extension uses local storage for the account pairing and host access to moodle2.e-wsb.pl for read-only requests.
+
 ## [2.1.0] — Chrome Web Store Release Candidate
 
 ### Added

@@ -34,7 +34,7 @@ Unofficial MeritoGO extension: search mail and university resources, customizabl
 ```text
 BetterMeritoGO to nieoficjalne rozszerzenie typu open source dla portalu studenckiego MeritoGO (https://meritogo.pl/). Projekt jest niezależną inicjatywą społeczności i nie jest powiązany z uczelnią ani przez nią autoryzowany.
 
-Rozszerzenie uruchamia się wyłącznie na stronie https://meritogo.pl/ i usprawnia codzienną pracę w portalu bez wysyłania danych na zewnętrzne serwery.
+Po jednorazowym włączeniu synchronizacji dodatek automatycznie pobiera z Moodle kursy i terminy zadań oraz quizów na 30 dni. Wyniki pozostają w pamięci karty MeritoGO.
 
 Najważniejsze funkcje:
 
@@ -48,7 +48,7 @@ Najważniejsze funkcje:
 Prywatność i bezpieczeństwo:
 
 • Rozszerzenie nie zawiera telemetrii, analityki ani reklam i nie łączy się z żadnym zewnętrznym serwerem autora.
-• Wszystkie operacje odbywają się lokalnie w przeglądarce w ramach aktywnej sesji użytkownika w MeritoGO.
+• Wszystkie operacje odbywają się lokalnie w przeglądarce z użyciem sesji MeritoGO i opcjonalnie Moodle.
 • Dane konta są rozdzielane według identyfikatora użytkownika, kontekstu studiów i języka portalu.
 • W Ustawieniach możesz w każdej chwili wyłączyć śledzenie planu lub powiadomień albo jednym dwuetapowym kliknięciem usunąć wszystkie lokalnie zapisane dane dodatku bez wylogowywania z MeritoGO.
 
@@ -62,7 +62,7 @@ Kod źródłowy (licencja GPL-3.0-only) i polityka prywatności są publicznie d
 ```text
 BetterMeritoGO is an unofficial, open-source browser extension for the MeritoGO student portal (https://meritogo.pl/). It is an independent community project and is not affiliated with, endorsed by, or connected to the university. The extension UI is in Polish.
 
-The extension runs exclusively on https://meritogo.pl/ and enhances daily navigation in the portal locally in your browser, with no developer-operated backend.
+Enable automatic Moodle synchronization once to search courses and see assignment and quiz deadlines for the next 30 days. Results stay in the MeritoGO tab.
 
 Key features:
 
@@ -76,7 +76,7 @@ Key features:
 Privacy and security:
 
 • No telemetry, analytics, advertising, or external developer server.
-• All processing runs locally in the browser using your existing signed-in MeritoGO session.
+• All processing runs locally in the browser using your existing MeritoGO and optional Moodle sessions.
 • Stored references are scoped by account ID, study context, and portal language.
 • Settings include dedicated controls to disable schedule/notification tracking or delete all local extension data in one two-step action without signing out of MeritoGO.
 

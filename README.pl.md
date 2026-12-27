@@ -17,6 +17,12 @@ BetterMeritoGO to nieoficjalny dodatek do przeglądarki dla użytkowników [Meri
 | Powiadomienia | Śledź nowe wiadomości, oceny i zmiany w planie. Opcjonalne powiadomienia systemowe wymagają otwartej karty portalu i aktywnej sesji. |
 | Ulubione | Oznaczaj wyniki gwiazdką i dodawaj własne linki HTTPS, aby mieć je pod ręką na pulpicie. |
 
+## Moodle
+
+Zaloguj się do [Moodle](https://moodle2.e-wsb.pl/my/) i raz wybierz **Włącz synchronizację Moodle** na pulpicie MeritoGO lub w menu **Narzędzia**. Przy otwarciu strony i co 30 minut w widocznej karcie dodatek pobiera widoczne kursy oraz terminy oddania zadań i zamknięcia quizów na najbliższe 30 dni. Szukaj przez **Alt + K** lub wybierz **Kursy i terminy**. Gdy sesja wygaśnie, zaloguj się ponownie i wróć do MeritoGO.
+
+Przeglądarka zapamiętuje jedno powiązanie kont. Wyniki pozostają w pamięci karty i są dostępne dla skryptów strony meritogo.pl. Opcja **Wyłącz synchronizację** usuwa powiązanie i wyniki.
+
 ## Instalacja
 
 1. [Pobierz archiwum ZIP](https://github.com/Adiker/BetterMeritoGO/archive/refs/heads/main.zip) i rozpakuj je w miejscu, w którym możesz zostawić pliki.
@@ -24,7 +30,7 @@ BetterMeritoGO to nieoficjalny dodatek do przeglądarki dla użytkowników [Meri
 3. Kliknij **Załaduj rozpakowane** i wskaż wypakowany katalog **`extension/`** zawierający plik `manifest.json`.
 4. Otwórz lub odśwież [MeritoGO](https://meritogo.pl/) i zaloguj się. Wybierz **Dostosuj pulpit**, aby ułożyć kafelki.
 
-Przy aktualizacji podmień pliki w tym samym katalogu, przeładuj rozszerzenie i odśwież kartę portalu. Jeśli korzystasz z [wersji skryptowej](meritogo.user.js), menedżer skryptów musi umożliwiać wykonanie kodu w kontekście strony. Używaj tylko jednej wersji naraz.
+Przy aktualizacji podmień pliki w tym samym katalogu, przeładuj rozszerzenie i odśwież kartę portalu. Jeśli korzystasz z [wersji skryptowej](meritogo.user.js), menedżer musi obsługiwać `unsafeWindow`, pamięć GM i `GM_xmlhttpRequest` z dostępem do moodle2.e-wsb.pl. Używaj tylko jednej wersji naraz.
 
 ## Dane i prywatność
 

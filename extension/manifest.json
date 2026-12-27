@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "BetterMeritoGO",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "default_locale": "pl",
   "description": "__MSG_extensionDescription__",
   "homepage_url": "https://github.com/Adiker/BetterMeritoGO",
@@ -17,6 +17,17 @@
       "matches": [
         "https://meritogo.pl/*"
       ],
+      "world": "ISOLATED",
+      "run_at": "document_idle",
+      "all_frames": false,
+      "js": [
+        "bridge.js"
+      ]
+    },
+    {
+      "matches": [
+        "https://meritogo.pl/*"
+      ],
       "world": "MAIN",
       "run_at": "document_idle",
       "all_frames": false,
@@ -27,5 +38,14 @@
         "dashboard.js"
       ]
     }
-  ]
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://moodle2.e-wsb.pl/*"
+  ],
+  "background": {
+    "service_worker": "moodle.js"
+  }
 }

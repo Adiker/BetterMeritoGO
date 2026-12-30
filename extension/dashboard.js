@@ -1,4 +1,4 @@
-(function startDashboard(accepted) {
+(function startDashboard(tabOnly) {
   'use strict';
   if (location.hostname === 'moodle2.e-wsb.pl' || window !== top || document.querySelector('#mg-tools')) return;
   const site = location.hostname === 'meritogo.pl';
@@ -11,7 +11,25 @@
     if (tag === 'button') node.type = 'button';
     return node;
   };
-  const consentKey='bettermeritogo.consent.v1';
+  const consentKey='bettermeritogo.consent.v1', grantKey='bettermeritogo.consent.id';
+  // Serialize localStorage read/modify/write across portal tabs. Never hold
+  // this lock during encryption or portal reads.
+  function storageLock(action) {
+    return navigator.locks ? navigator.locks.request('bettermeritogo.storage',action) : action();
+  }
+  let grant,revoked=false;
+  function consented() {
+    if (revoked) return false;
+    if (!site || tabOnly) return true;
+    try { return localStorage.getItem(consentKey)==='yes' && localStorage.getItem(grantKey)===grant; }
+    catch { return false; }
+  }
+  function saveSetting(key,value) {
+    return storageLock(()=>{
+      if (tabOnly || !consented()) throw Error('storage unavailable');
+      localStorage.setItem(key,value);
+    });
+  }
   function privacyLink() {
     const link=make('a','Polityka prywatności');
     link.href='https://github.com/Adiker/BetterMeritoGO/blob/main/PRIVACY.md';
@@ -19,9 +37,9 @@
     link.rel='noopener noreferrer';
     return link;
   }
-  if (site && !accepted) {
-    try { accepted=localStorage.getItem(consentKey)==='yes'; } catch { /* ask in this tab */ }
-    if (!accepted) {
+  if (site && !tabOnly) {
+    try { grant=localStorage.getItem(grantKey); } catch { /* ask in this tab */ }
+    if (!consented()) {
       if (document.getElementById('mg-consent')) return;
       const box=make('section');
       box.id='mg-consent';
@@ -34,18 +52,27 @@
         make('p','Do wyszukiwania, pulpitu i wykrywania zmian dodatek automatycznie odczytuje przez sesję MeritoGO dane konta, pocztę, kontakty, oceny, plan i treści portalu. Lokalnie zapisuje ustawienia, indeks stron, ulubione, plan i historię zmian. Skrypty MeritoGO mają dostęp do danych. Autor ich nie otrzymuje.'),
         make('p','Opcjonalna synchronizacja pobiera kursy i terminy przez sesję Moodle i udostępnia je stronie MeritoGO. Zgodę dla wszystkich kont w tej przeglądarce możesz wycofać w Ustawieniach, usuwając dane dodatku.'),
         privacyLink(),agree,decline);
-      agree.onclick=e=>{
-        if (!e.isTrusted) return;
-        try { localStorage.setItem(consentKey,'yes'); } catch { /* session only */ }
+      agree.onclick=async e=>{
+        if (!e.isTrusted || agree.disabled) return;
+        agree.disabled=decline.disabled=true;
+        let temporary=false;
+        try {
+          await storageLock(()=>{
+            if (localStorage.getItem(consentKey)==='yes') return;
+            // Keep legacy "yes" valid, but distinguish a new grant from the
+            // one a suspended tab saw before deletion.
+            localStorage.setItem(grantKey,crypto.randomUUID());
+            localStorage.setItem(consentKey,'yes');
+          });
+        } catch { temporary=true; }
         box.remove();
-        startDashboard(true);
+        startDashboard(temporary);
       };
       decline.onclick=()=>box.remove();
       document.body.append(box);
       return;
     }
   }
-  let revoked=false;
   const bar = make('div');
   bar.id = 'mg-tools';
   bar.setAttribute('role','search');
@@ -165,21 +192,26 @@
     return [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');
   }
   function message(kind,m) {
+    // Keep opaque string IDs and the portal's wire type. Selection uses the same
+    // key for e.g. 42 and "42", including across page and folder boundaries.
+    const id=m?.id;
+    if (typeof id==='string' ? !id || id.trim()!==id || id==='0' :
+        !Number.isSafeInteger(id) || id<=0) throw Error('invalid message ID');
     const [label,,url] = folders[kind];
     const date = String(m.sentAt||'').slice(0,10);
     const sender = clean(m.remoteSenderName || m.sender || '');
     const important = m.urgent===true || m.urgent===1 || m.urgent==='1';
     const meta = [label,sender,date.split('-').reverse().join('.'),important?'Pilne':''].filter(Boolean).join(' · ');
     const content = plainText(m.content);
-    const row = record(url+'?message-id='+encodeURIComponent(m.id),m.title || '(bez tematu)',content,meta);
+    const row = record(url+'?message-id='+encodeURIComponent(id),m.title || '(bez tematu)',content,meta);
     row.preview = content;
-    row.messageId = m.id;
+    row.messageId = id;
     row.mailMeta = meta;
     setRead(row,m.read===true || m.read===1 || m.read==='1');
     row.urgent = important;
     row.day = date;
     row.sender = sender;
-    row.pin='message:'+m.id;
+    row.pin='message:'+id;
     row.text += ' '+date;
     row.time = Date.parse(m.sentAt) || 0;
     return row;
@@ -189,32 +221,42 @@
     row.meta = row.mailMeta+' · '+(read?'Przeczytana':'Nieprzeczytana');
   }
   async function limited(promise,controller) {
-    let timer;
+    let timer,abort;
     try {
       return await Promise.race([promise,new Promise((_,reject)=>{
+        if (controller) {
+          abort=()=>reject(Error('cancelled'));
+          controller.signal.addEventListener('abort',abort,{once:true});
+        }
         timer = setTimeout(()=>{controller?.abort();reject(Error('timeout'));},15000);
       })]);
-    } finally { clearTimeout(timer); }
+    } finally {
+      clearTimeout(timer);
+      controller?.signal.removeEventListener('abort',abort);
+    }
   }
-  async function readFolder(s,kind) {
+  function pageNumber(value) {
+    return typeof value==='string' && /^\d+$/.test(value) ? Number(value) : value;
+  }
+  async function readFolder(s,kind,ctrl) {
     const [,method] = folders[kind];
     const api = globals()?.$api?.messages;
     if (typeof api?.[method] !== 'function') throw Error('mail unavailable');
     const rows = new Map();
-    const ctrl = new AbortController();
-    s.controller = ctrl;
     let total;
     for (let page=1; ; page++) {
       if (session !== s || s.paused || ctrl.signal.aborted) throw Error('cancelled');
       const {data,meta} = await limited(api[method]({}, {page,itemsPerPage:50},ctrl),ctrl);
-      const n = Number(meta?.serverItemsLength);
+      if (ctrl.signal.aborted) throw Error('cancelled');
+      const n = pageNumber(meta?.serverItemsLength);
       if (!Array.isArray(data) || !Number.isSafeInteger(n) || n<0 ||
-          Number(meta?.options?.page)!==page || (total!==undefined && n!==total)) throw Error('pagination');
+          pageNumber(meta?.options?.page)!==page || (total!==undefined && n!==total)) throw Error('pagination');
       total = n;
       const before = rows.size;
       for (const m of data) {
-        if (!m?.id || rows.has(m.id)) throw Error('duplicate or missing ID');
-        rows.set(m.id,message(kind,m));
+        const row=message(kind,m);
+        if (rows.has(row.pin)) throw Error('duplicate message ID');
+        rows.set(row.pin,row);
       }
       if (rows.size===total) return [...rows.values()].sort((a,b)=>b.time-a.time);
       if (rows.size===before || rows.size>total) throw Error('incomplete');
@@ -287,40 +329,90 @@
   function privateStatus(s) {
     const labels = Object.entries(folders).map(([kind,[label]])=>
       label+': '+(sets.get(kind)?.length ?? '…')+(s.errors.has(kind)?' (błąd odczytu)':''));
+    labels.push(s.loadingMail?'Pobieranie poczty…':mailComplete(s)?'Pełny indeks poczty':'Niepełny indeks poczty');
     const issues = [...s.errors].filter(k=>!folders[k]).map(k=>scope.querySelector('[value="'+k+'"]').textContent);
     if (issues.length) labels.push('Niedostępne: '+issues.join(', '));
     mailbox.textContent = labels.join(' · ');
     mailbox.hidden = false;
   }
+  function refreshMail(s) {
+    if (s.loadingMail) return s.loadingMail;
+    const generation=s.generation, started=Date.now();
+    const ctrl=s.controller=new AbortController();
+    const current=()=>currentSession(s,generation) && !s.paused;
+    const active=()=>current() && !ctrl.signal.aborted;
+    const fresh=new Map();
+    s.readDuringSync=new Map();
+    s.rangeStart=null;
+    async function collect() {
+      for (const kind of Object.keys(folders)) {
+        let rows;
+        try { rows=await readFolder(s,kind,ctrl); }
+        catch { /* A missing folder still requires an ownership check. */ }
+        if (!active() || !await owns(s,generation) || !active()) return;
+        if (rows) fresh.set(kind,rows);
+      }
+      return true;
+    }
+    function reconcile() {
+      // Reconcile changes made after either folder request began. A moved
+      // message may be present twice, but cannot have two different states.
+      const states=new Map();
+      for (const rows of fresh.values()) for (const row of rows) {
+        if (s.readDuringSync.has(row.pin)) setRead(row,s.readDuringSync.get(row.pin));
+        if (states.has(row.pin) && states.get(row.pin)!==row.read) return false;
+        states.set(row.pin,row.read);
+      }
+      return true;
+    }
+    s.loadingMail=collect().catch(()=>false).then(valid=>{
+      // Apply confirmations in the same turn that publishes the new index.
+      if (!valid || !active() || !reconcile()) fresh.clear();
+      s.loadingMail=null;
+      s.readDuringSync=null;
+      if (!current()) return;
+      const complete=fresh.size===Object.keys(folders).length;
+      // Never combine a new inbox with a previous archive (or vice versa).
+      // On the first load the available folder is still useful for browsing.
+      const publish=complete || !sets.has('inbox') && !sets.has('archive');
+      for (const kind of Object.keys(folders)) {
+        if (fresh.has(kind)) s.errors.delete(kind);
+        else s.errors.add(kind);
+        s.dates.set(kind,Date.now()+(complete?600000:120000));
+        if (publish && fresh.has(kind)) sets.set(kind,fresh.get(kind));
+      }
+      if (complete) recordChanges('mail',started);
+      if (publish) { revision++; show(); }
+      privateStatus(s);
+      updateReadAll();
+      renderCenter();
+    });
+    privateStatus(s);
+    updateReadAll();
+    return s.loadingMail;
+  }
   async function privateSync(s,force=false,alertsOnly=false) {
     if (s.busy || !globals()?.$api || s.paused || session!==s) return;
     s.busy = true;
-    s.readDuringSync = new Map();
     const generation = s.generation;
     s.errors ??= new Set();
     s.dates ??= new Map();
     const started=Date.now();
     const mailDue=force || Object.keys(folders).some(k=>started>=(s.dates.get(k)||0));
-    s.loadingMail=mailDue;
-    if (mailDue) updateReadAll();
-    const modules=alertsOnly?['inbox','archive','grades']:['inbox','archive','contacts','people','grades'];
+    const modules=alertsOnly?['grades']:['contacts','people','grades'];
     try {
+      if (mailDue) await refreshMail(s);
       for (const kind of modules) {
-        if (s.paused || session!==s || s.generation!==generation) break;
-        if (folders[kind] ? !mailDue : !force && started<(s.dates.get(kind)||0)) continue;
+        if (s.paused || !currentSession(s,generation)) break;
+        if (!force && started<(s.dates.get(kind)||0)) continue;
         privateStatus(s);
         try {
-          const rows = folders[kind] ? await readFolder(s,kind) : await privateModule(kind);
-          if (session!==s || s.paused || await identity()!==s.key || session!==s || s.paused || s.generation!==generation) break;
-          // An older folder response must not undo a confirmed status change.
-          if (folders[kind] && s.readDuringSync.size) {
-            for (const row of rows) if (s.readDuringSync.has(row.pin)) setRead(row,s.readDuringSync.get(row.pin));
-          }
+          const rows = await privateModule(kind);
+          if (!await owns(s,generation)) break;
           sets.set(kind,rows);
           s.errors.delete(kind);
-          if (kind==='archive' && !s.errors.has('inbox')) recordChanges('mail',started);
           if (kind==='grades') recordChanges('grades',started);
-          s.dates.set(kind,Date.now()+(folders[kind]?600000:ttl));
+          s.dates.set(kind,Date.now()+ttl);
           revision++;
           show();
         } catch {
@@ -328,12 +420,9 @@
           s.errors.add(kind);
           s.dates.set(kind,Date.now()+120000);
         }
-        if (kind==='archive' && session===s) { s.loadingMail=false; updateReadAll(); }
         if (session===s && !s.paused) privateStatus(s);
       }
     } finally {
-      s.readDuringSync = null;
-      s.loadingMail = false;
       s.busy = false;
       if (session===s) { updateReadAll(); renderCenter(); }
     }
@@ -521,11 +610,11 @@
     field.placeholder = 'Szukaj w MeritoGO…  ('+hotkey+')';
     restoreKey.hidden = hotkey===defaultKey || recording;
   }
-  function saveKey(value) {
+  async function saveKey(value) {
     recording = false;
     hotkey = value;
     hint.textContent = '';
-    try { localStorage.setItem(keyName,value); }
+    try { await saveSetting(keyName,value); }
     catch { hint.textContent = 'Skrót działa tylko w tej karcie.'; }
     paintKey();
   }
@@ -670,7 +759,7 @@
   invertMatches.onclick=()=>setMatchingSelection('invert');
   function setMatchingSelection(action) {
     const s=session;
-    if (!s || s.paused || s.loadingMail || s.pendingReads.size) return;
+    if (!mailComplete(s) || s.pendingReads.size) return;
     s.rangeStart=null;
     for (const pin of matchingMail) {
       const checked=action==='invert' ? !s.selected.has(pin) : action==='select';
@@ -685,7 +774,7 @@
     if (s?.selected.size) {
       for (const pin of matchingMail) if (s.selected.has(pin)) checked++;
     }
-    const busy=!s || s.paused || s.loadingMail || !!s.pendingReads.size;
+    const busy=!mailComplete(s) || !!s.pendingReads.size;
     selectMatches.hidden=deselectMatches.hidden=invertMatches.hidden=!matchingMail.size;
     invertMatches.disabled=busy;
     invertMatches.textContent='Odwróć zaznaczenie ('+matchingMail.size+')';
@@ -699,7 +788,7 @@
     s.rangeStart=null;
   }
   function selectMessage(s,check,{shiftKey,ctrlKey}) {
-    if (s!==session || s.paused || s.pendingReads.size) return;
+    if (s!==session || !mailComplete(s) || s.pendingReads.size) return;
     const path=check.dataset.path;
     const invert=shiftKey && ctrlKey;
     // A Ctrl+Shift pair starts independently of the last ordinary checkbox click.
@@ -743,11 +832,12 @@
     updateSelectMatches(s);
     const selected=s?.selected;
     const busy=!!s?.pendingReads.size;
+    const available=mailComplete(s);
     const visible=new Set();
     let hasStart=false;
     for (const check of results.querySelectorAll('.mg-select-mail')) {
       check.checked=!!selected?.has(check.value);
-      check.disabled=busy;
+      check.disabled=busy || !available;
       if (check.checked && !results.hidden) visible.add(check.value);
       if (check.dataset.path===s?.rangeStart?.path) hasStart=true;
     }
@@ -759,34 +849,39 @@
     if (!count) return;
     selectionCount.textContent='Zaznaczono: '+count+(count>visible.size?' (poza widokiem: '+(count-visible.size)+')':'');
     if (!items) items=messagesByStatus();
-    const available=mailComplete(s);
+    const missing=missingSelection(s,items);
     if (!available) selectionStatus.textContent=s.loadingMail?'Pobieranie poczty…':'Wymagany pełny odczyt obu folderów.';
+    else if (missing) selectionStatus.textContent='Brak części zaznaczonych wiadomości. Odśwież pocztę lub wyczyść zaznaczenie.';
     for (const [button,rows,label] of [[selectRead,items.unread,'przeczytane'],[selectUnread,items.read,'nieprzeczytane']]) {
       let total=0;
       for (const pin of selected) if (rows.has(pin)) total++;
       button.textContent='Oznacz zaznaczone jako '+label+' ('+total+')';
-      button.disabled=!available || busy || !total;
+      button.disabled=!available || missing || busy || !total;
     }
     deselect.disabled=busy;
   }
   function messagesByStatus() {
     const read=new Map(), unread=new Map();
     for (const kind of Object.keys(folders)) {
-      for (const row of sets.get(kind)||[]) (row.read?read:unread).set(row.pin,row);
+      for (const row of sets.get(kind)||[]) {
+        const group=row.read?read:unread;
+        if (!group.has(row.pin)) group.set(row.pin,row);
+      }
     }
     return {read,unread};
   }
+  function missingSelection(s,items) {
+    for (const pin of s.selected) if (!items.read.has(pin) && !items.unread.has(pin)) return true;
+    return false;
+  }
   function mailComplete(s) {
-    return s && !s.paused && !s.loadingMail &&
+    return s && !s.paused && !s.loadingMail && !s.controller?.signal.aborted &&
       Object.keys(folders).every(kind=>sets.has(kind) && !s.errors.has(kind));
   }
   function updateReadAll() {
     const s=session;
     const complete=mailComplete(s);
     const items=messagesByStatus();
-    if (complete) {
-      for (const pin of s.selected) if (!items.read.has(pin) && !items.unread.has(pin)) s.selected.delete(pin);
-    }
     updateSelection(s,items);
     const disabled=!complete || !!s.pendingReads.size || !!s.selected.size;
     for (const {box,read,unread,status} of [filterReadAll,boardReadAll]) {
@@ -796,15 +891,17 @@
       unread.disabled=disabled || !items.read.size;
       read.textContent='Oznacz wszystkie jako przeczytane ('+items.unread.size+')';
       unread.textContent='Oznacz wszystkie jako nieprzeczytane ('+items.read.size+')';
-      status.textContent=s?.selected.size?'Wyczyść zaznaczenie, aby zmienić status całej poczty.':s?.bulkStatus || (complete?'Odebrane i archiwum, niezależnie od filtrów.':
-        s?.loadingMail?'Pobieranie poczty…':'Wymagany pełny odczyt obu folderów.');
+      status.textContent=!complete?(s?.loadingMail?'Pobieranie poczty…':'Wymagany pełny odczyt obu folderów.'):
+        s.selected.size?'Wyczyść zaznaczenie, aby zmienić status całej poczty.':s.bulkStatus || 'Odebrane i archiwum, niezależnie od filtrów.';
     }
   }
   async function markBatch(read,selectedOnly=false) {
     const s=session;
     if (!mailComplete(s) || s.pendingReads.size || selectedOnly!==!!s.selected.size) return;
-    const items=messagesByStatus()[read?'unread':'read'];
+    const groups=messagesByStatus();
+    const items=groups[read?'unread':'read'];
     if (selectedOnly) {
+      if (missingSelection(s,groups)) return;
       for (const pin of items.keys()) if (!s.selected.has(pin)) items.delete(pin);
     }
     if (!items.size) return;
@@ -813,7 +910,7 @@
     s[feedback]='Zapisywanie…';
     let result;
     try {
-      await requestRead(s,items,read);
+      await requestRead(s,items,read,true);
       if (selectedOnly && session===s && generation===s.generation) clearMailSelection(s);
       result=(read?'Oznaczono jako przeczytane: ':'Oznaczono jako nieprzeczytane: ')+items.size+'.';
     } catch {
@@ -829,8 +926,8 @@
       }
     },6000);
   }
-  function requestRead(s,items,read) {
-    const request=saveReadStatus(s,items,read).finally(()=>{
+  function requestRead(s,items,read,batch=false) {
+    const request=saveReadStatus(s,items,read,batch).finally(()=>{
       for (const pin of items.keys()) {
         if (s.pendingReads.get(pin)===request) s.pendingReads.delete(pin);
       }
@@ -840,13 +937,41 @@
     updateReadAll();
     return request;
   }
-  async function saveReadStatus(s,items,read) {
-    const generation = s.generation;
-    const current = ()=>session===s && !s.paused && generation===s.generation;
-    if (await identity()!==s.key || !current()) throw Error('session changed');
+  async function saveReadStatus(s,items,read,batch) {
+    const generation=s.generation, snapshot=s.controller;
+    const current = ()=>currentSession(s,generation) && !s.paused;
+    // The identity check can yield to a refresh. Never expand or replay a
+    // click against a different snapshot, including an old open preview.
+    if (await identity()!==s.key || !current() || !mailComplete(s) || snapshot!==s.controller)
+      throw Error('mail changed');
+    const candidates=messagesByStatus()[read?'unread':'read'];
+    const ids=[];
+    for (const pin of items.keys()) {
+      if (!candidates.has(pin)) throw Error('stale message');
+      ids.push(candidates.get(pin).messageId);
+    }
     const api = globals()?.$api?.messages;
-    await limited(api.patchAs([...items.values()].map(item=>item.messageId),read?'Read':'Unread'));
+    let response,failed=false;
+    try { response=await limited(api.patchAs(ids,read?'Read':'Unread')); }
+    catch (error) {
+      // Even an aborted batch may have committed some IDs before the
+      // connection closed. A retry can itself be a one-message batch.
+      if (!batch) throw error;
+      failed=true;
+    }
     if (await identity()!==s.key || !current()) throw Error('session changed');
+    // The client normally resolves without a payload. A rejected batch may
+    // have changed some IDs, and structured receipts have no known schema.
+    // Read back both folders after any overlapping scan, never retry a write.
+    if (failed || response!==undefined && response!==true) {
+      if (s.loadingMail) await s.loadingMail;
+      if (!current() || await identity()!==s.key || !current()) throw Error('session changed');
+      await refreshMail(s);
+      if (!current() || !mailComplete(s) || failed) throw Error('unconfirmed write');
+      const confirmed=messagesByStatus()[read?'read':'unread'];
+      for (const pin of items.keys()) if (!confirmed.has(pin)) throw Error('partial write');
+      return read;
+    }
     for (const [pin,item] of items) {
       s.readDuringSync?.set(pin,read);
       setRead(item,read);
@@ -1033,7 +1158,7 @@
   }
   const apiPath = /^\/(?:knowledge-base(?:\?category=([\w-]+))?|faq|page(?:\?id=([\da-f-]{36})|\/([\w-]+)))$/i;
   const ttl = 30 * 60_000, retention = 24 * 60 * 60_000;
-  let session, checking = false, autoJob, manual = false;
+  let session, checking = false, manual = false;
   const apiDates = new Map();
   const badge = make('output');
   badge.id = 'mg-cache';
@@ -1055,13 +1180,16 @@
     order:Object.keys(cardNames),hiddenCards:[],wide:['day'],start:'last',last:'all',page:20,monitor:true,tracking:true,compact:false,original:false,
     fuzzy:true,counts:true,sorts:{}});
   // One non-exportable browser key. Bind ciphertext to its storage slot.
-  async function storageKey(db) {
+  async function storageKey(s) {
     const candidate=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
     return new Promise((resolve,reject)=>{
-      const tx=db.transaction('keys','readwrite');
+      const tx=begin(s,'keys','readwrite');
       const store=tx.objectStore('keys');
       const req=store.get('local');
-      req.onsuccess=()=>{ if (!req.result) store.add(candidate,'local'); };
+      req.onsuccess=()=>{
+        if (!currentSession(s)) tx.abort();
+        else if (!req.result) store.add(candidate,'local');
+      };
       tx.oncomplete=()=>resolve(req.result || candidate);
       tx.onabort=()=>reject(tx.error);
     });
@@ -1082,38 +1210,60 @@
   const privateData=new Map();
   function forget(key) {
     privateData.delete(key);
-    localStorage.removeItem(key);
+    if (!tabOnly && consented()) localStorage.removeItem(key);
   }
-  async function persist(key,value) {
+  async function persist(key,value,original) {
     const s=session;
-    const entry={value};
+    if (!currentSession(s)) return;
+    const generation=s.generation;
+    // Compare against the version we actually read, even if a storage
+    // event from another tab is still queued.
+    const entry={value,raw:original===undefined?privateData.get(key)?.raw:original};
     privateData.set(key,entry);
+    const latest=()=>currentSession(s,generation) && privateData.get(key)===entry;
     try {
+      if (!s.secret) throw Error('key unavailable');
+      if (entry.raw===undefined) entry.raw=localStorage.getItem(key);
       const {iv,bytes}=await seal(s,key,value);
-      if (revoked || s!==session || privateData.get(key)!==entry) return;
+      if (!latest() || !await owns(s,generation)) return;
       const encode=buf=>btoa(Array.from(new Uint8Array(buf),n=>String.fromCharCode(n)).join(''));
-      localStorage.setItem(key,JSON.stringify({iv:encode(iv),bytes:encode(bytes)}));
+      const encoded=JSON.stringify({iv:encode(iv),bytes:encode(bytes)});
+      const changed=await storageLock(()=>{
+        if (!latest()) return;
+        if (localStorage.getItem(key)!==entry.raw) return true;
+        localStorage.setItem(key,encoded);
+        entry.raw=encoded;
+      });
+      // During initial migration no storage listener owns this slot yet.
+      if (changed && latest()) return hydrate(s,key);
+      return latest();
     } catch {
-      if (session!==s || privateData.get(key)!==entry) return;
+      if (!latest()) return;
       if (key===planKey) memoryOnly=true;
       if (key===logKey) logMemory=true;
       feedback.textContent=notice.textContent='Nie udało się zapisać zaszyfrowanych danych. Zmiany tylko w tej karcie.';
+      return true;
     }
   }
   async function hydrate(s,key) {
-    const entry={};
-    privateData.set(key,entry);
+    const previous=privateData.get(key),generation=s.generation;
+    const latest=()=>currentSession(s,generation) && privateData.get(key)===previous;
     try {
-      const saved=JSON.parse(localStorage.getItem(key));
-      if (!saved) return;
-      if (!Object.hasOwn(saved,'iv') && !Object.hasOwn(saved,'bytes')) {
-        // Upgrade the active account's legacy JSON on first use.
-        await persist(key,saved);
-        return;
+      while (latest()) {
+        const raw=tabOnly?null:localStorage.getItem(key);
+        const saved=JSON.parse(raw);
+        if (saved && !Object.hasOwn(saved,'iv') && !Object.hasOwn(saved,'bytes'))
+          return persist(key,saved,raw);
+        const decode=str=>Uint8Array.from(atob(str),ch=>ch.charCodeAt(0));
+        const value=saved && await unseal(s,key,{iv:decode(saved.iv),bytes:decode(saved.bytes)});
+        if (!latest()) return;
+        if (!tabOnly && localStorage.getItem(key)!==raw) continue;
+        privateData.set(key,{value,raw});
+        return true;
       }
-      const decode=str=>Uint8Array.from(atob(str),ch=>ch.charCodeAt(0));
-      entry.value=await unseal(s,key,{iv:decode(saved.iv),bytes:decode(saved.bytes)});
-    } catch { notice.textContent='Nie udało się odczytać lokalnych danych.'; }
+    } catch {
+      if (latest()) notice.textContent='Nie udało się odczytać lokalnych danych.';
+    }
   }
   function readLocal(key,fallback) {
     if (key!==prefKey) return privateData.get(key)?.value ?? fallback;
@@ -1229,9 +1379,9 @@
   footer.append(reset,feedback);
   drawer.append(footer);
 
-  function storeLocal(key,value) {
+  async function storeLocal(key,value) {
     try {
-      localStorage.setItem(key,JSON.stringify(value));
+      await saveSetting(key,JSON.stringify(value));
       if (drawer.open) feedback.textContent='Zapisano w tej przeglądarce.';
     } catch {
       feedback.textContent=notice.textContent='Brak miejsca lub dostępu do pamięci. Zmiany tylko w tej karcie.';
@@ -1240,7 +1390,7 @@
   function savePrefs() { storeLocal(prefKey,prefs); }
   function applyPrefs() {
     if (tracking.checked && !prefs.tracking) erasePlan();
-    if (session?.scope && (!prefs.monitor || monitor.checked!==prefs.monitor)) loadLog(session);
+    if (session?.ready && session.scope && (!prefs.monitor || monitor.checked!==prefs.monitor)) loadLog(session);
     monitor.checked=prefs.monitor;
     tracking.checked=prefs.tracking;
     renderCenter();
@@ -1395,14 +1545,13 @@
   }
   window.addEventListener('storage',async e=>{
     if (revoked) return;
-    if (e.key===null || (e.key===consentKey && e.newValue!=='yes')) {
+    if (e.key===null || (e.key===consentKey && e.newValue!=='yes') || !consented()) {
       deactivate('Wyłączono BetterMeritoGO w tej przeglądarce.');
       return;
     }
     if (session && e.key && [pinKey,logKey,planKey].includes(e.key)) {
-      const s=session;
-      await hydrate(s,e.key);
-      if (s!==session) return;
+      const s=session,generation=s.generation;
+      if (!await hydrate(s,e.key) || !await owns(s,generation)) return;
     }
     if (pinKey && (e.key===pinKey)) {
       readPins(); revision++; show(); drawBoard();
@@ -1645,15 +1794,16 @@
     renderPlan();
     try {
       const user=await limited(globals().$user.getUserData());
+      if (!currentSession(s,generation) || userKey(user)!==s.key) return;
       if (user.activeContext?.type!=='student') {s.planNext=Infinity; planProblem='Plan wymaga kontekstu studenta.';return;}
       const {from,until,items,rows}=await studentPlan(s,force);
-      if (await identity()!==s.key || session!==s || s.paused || generation!==s.generation) return;
+      if (!await owns(s,generation)) return;
       commitPlan({from,until,items,updated:Date.now()});
       sets.set('schedule',rows);
       s.planNext=Date.now()+ttl;
       revision++;show();
     } catch {
-      if (session===s) {
+      if (currentSession(s,generation)) {
         s.planNext=Date.now()+120000;
         planProblem='Nie udało się odświeżyć planu. Zachowano poprzednie dane.';
       }
@@ -2024,6 +2174,7 @@
     else {
       try {
         if (!permitted()) await Notification.requestPermission();
+        if (!consented()) return;
         prefs.desktop=permitted();
       } catch {desktopStatus.textContent='Przeglądarka nie udostępniła powiadomień.';return;}
     }
@@ -2051,7 +2202,7 @@
   }
   function notifyDesktop(kind,count) {
     const test=kind==='test';
-    if (!count || !desktopActive() || (!test && !prefs['push_'+kind])) return;
+    if (!consented() || !count || !desktopActive() || (!test && !prefs['push_'+kind])) return;
     const owner=session;
     try {
       const note=new Notification('BetterMeritoGO',{
@@ -2352,32 +2503,71 @@
   }
   function info(text) { badge.textContent = text; badge.hidden = !text; }
   info('');
-  function openDb() {
+  function currentSession(s,generation=s?.generation) {
+    return !!s && session===s && generation===s.generation && consented();
+  }
+  async function owns(s,generation) {
+    if (!currentSession(s,generation)) return false;
+    const key=await identity().catch(()=>null);
+    if (!currentSession(s,generation)) return false;
+    if (key===s.key) return true;
+    resetIndex();
+    return false;
+  }
+  function track(s,tx) {
+    s.transactions.add(tx);
+    const done=()=>s.transactions.delete(tx);
+    tx.addEventListener('complete',done);
+    tx.addEventListener('abort',done);
+    return tx;
+  }
+  function begin(s,store,mode) {
+    if (!currentSession(s)) throw Error('session changed');
+    return track(s,s.db.transaction(store,mode));
+  }
+  function closeDb(s) {
+    // close() alone lets outstanding readwrite transactions commit.
+    for (const tx of s.transactions) {
+      try { tx.abort(); } catch { /* already committing or finished */ }
+    }
+    s.db?.close();
+    s.db=null;
+  }
+  function openDb(s) {
     return new Promise((resolve,reject) => {
       const request = indexedDB.open('meritogo-search-v1',2);
+      let blocked=false;
       request.onupgradeneeded = () => {
+        if (blocked || !currentSession(s)) { request.transaction.abort(); return; }
+        track(s,request.transaction);
         const db=request.result;
         if (db.objectStoreNames.contains('sections')) db.deleteObjectStore('sections');
         db.createObjectStore('sections',{keyPath:['scope','path']});
         db.createObjectStore('keys');
       };
       request.onerror = () => reject(request.error);
-      request.onblocked = () => reject(Error('blocked'));
+      request.onblocked = () => { blocked=true; reject(Error('blocked')); };
       request.onsuccess = () => {
-        request.result.onversionchange = () => request.result.close();
-        resolve(request.result);
+        const db=request.result;
+        if (blocked || !currentSession(s)) { db.close(); reject(Error('session changed')); return; }
+        s.db=db;
+        db.onversionchange = event => {
+          closeDb(s);
+          if (session===s && event.newVersion===null) deactivate('Wyłączono BetterMeritoGO w tej przeglądarce.');
+        };
+        resolve();
       };
     });
   }
-  function transaction(db,mode,action) {
+  function transaction(s,mode,action) {
     return new Promise((resolve,reject) => {
-      const tx = db.transaction('sections',mode);
+      const tx = begin(s,'sections',mode);
       const req = action(tx.objectStore('sections'));
       tx.oncomplete = () => resolve(req?.result);
       tx.onabort = () => reject(tx.error);
     });
   }
-  function resetIndex() {
+  function resetIndex(keepPrivate=false) {
     if (center.open) center.close();
     feed.replaceChildren();
     source='all';
@@ -2405,9 +2595,9 @@
     mailbox.hidden = true;
     mailbox.textContent = '';
     scope.value = 'all';
-    session?.db?.close();
+    if (session && !keepPrivate) closeDb(session);
     session = null;
-    privateData.clear();
+    if (!keepPrivate) privateData.clear();
     stop();
     apiDates.clear();
     loaded.clear();
@@ -2426,16 +2616,19 @@
     updateReadAll();
     show();
   }
+  function userKey(data) {
+    const context=data?.activeContext;
+    if (!data?.userId || !context?.id) return null;
+    return JSON.stringify([data.userId,context.id,context.sots?.id,document.documentElement.lang]);
+  }
   async function identity() {
-    if (revoked) return null;
+    if (!consented()) return null;
     const user = globals()?.$user;
     if (!user?.getUserData) return null;
     let timer;
     try {
       const data = await Promise.race([user.getUserData(),new Promise(resolve=>{timer=setTimeout(resolve,1500);})]);
-      const context = data?.activeContext;
-      if (!data?.userId || !context?.id) return null;
-      return JSON.stringify([data.userId,context.id,context.sots?.id,document.documentElement.lang]);
+      return consented()?userKey(data):null;
     } finally { clearTimeout(timer); }
   }
   function readableText(text) {
@@ -2454,30 +2647,20 @@
   }
   async function connect(key) {
     if (session) resetIndex();
-    const s = session = {key, next:0, paused:false, ready:false, pendingReads:new Map(), selected:new Set()};
+    const s = session = {key, next:0, paused:false, ready:false, generation:Symbol(), transactions:new Set(), pendingReads:new Map(), selected:new Set()};
+    const articles=[];
     try {
       s.scope = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key))))
         .map(n=>n.toString(16).padStart(2,'0')).join('');
-      if (session!==s) return;
-      try {
-        const db=await openDb();
-        if (revoked || session!==s) { db.close(); return; }
-        s.db=db;
-        s.secret=await storageKey(db);
-      } catch { /* No plaintext fallback. */ }
-      if (revoked || session!==s) return;
+      if (!currentSession(s)) return;
+      if (!tabOnly) try {
+        await openDb(s);
+        s.secret=await storageKey(s);
+      } catch { closeDb(s); /* No plaintext fallback. */ }
+      if (!currentSession(s)) return;
       await Promise.all(['notifications','plan','pins'].map(name=>hydrate(s,'bettermeritogo.'+name+'.'+s.scope)));
-      if (revoked || session!==s) return;
-      loadLog(s);
-      planKey='bettermeritogo.plan.'+s.scope;
-      snapshot=storedPlan();
-      renderPlan();
-      pinKey='bettermeritogo.pins.'+s.scope;
-      readPins();
-      revision++;
-      show();
-      const db=s.db;
-      const rows = await transaction(db,'readwrite',store=>{
+      if (!currentSession(s)) return;
+      const rows = s.db ? await transaction(s,'readwrite',store=>{
         const cursor = store.openCursor();
         cursor.onsuccess = () => {
           const c = cursor.result;
@@ -2486,20 +2669,32 @@
           c.continue();
         };
         return store.getAll(IDBKeyRange.bound([s.scope,''],[s.scope,'\uffff']));
-      });
-      if (session !== s) return;
+      }) : [];
+      if (!currentSession(s)) return;
       for (const row of rows) if (row.time >= Date.now()-retention && apiPath.test(row.path)) {
         try {
           const article=await unseal(s,s.scope+row.path,row);
-          if (session!==s || s.paused) return;
-          restore(article);
+          if (!currentSession(s)) return;
+          articles.push(article);
         } catch { /* Refetch a damaged cache entry. */ }
       }
     } catch {
-      s.db?.close();
-      s.db = null;
+      closeDb(s);
     }
-    if (session !== s) return;
+    // A portal switch may have happened during migration or cache decryption.
+    // Publish the scoped state only after the final ownership check.
+    if (!await owns(s,s.generation)) return;
+    for (const article of articles) restore(article);
+    if (s.scope) {
+      loadLog(s);
+      planKey='bettermeritogo.plan.'+s.scope;
+      snapshot=storedPlan();
+      renderPlan();
+      pinKey='bettermeritogo.pins.'+s.scope;
+      readPins();
+      revision++;
+      show();
+    }
     s.ready = true;
     clear.hidden = false;
     refresh();
@@ -2538,7 +2733,8 @@
   async function fetchSection(s,path) {
     const match = apiPath.exec(path);
     const client = globals()?.$api?.contents;
-    if (!match || !client || session !== s || s.paused) return false;
+    if (!match || !client || !currentSession(s) || s.paused) return false;
+    const generation=s.generation;
     let timer;
     try {
       const request = path === '/faq' ? client.getFaqList() :
@@ -2548,49 +2744,54 @@
       const data = await Promise.race([request,new Promise((_,reject)=>{
         timer = setTimeout(()=>reject(Error('timeout')),10000);
       })]);
-      if (await identity() !== s.key || session !== s || s.paused) return false;
+      if (!await owns(s,generation)) return false;
       const row = article(path,data);
       restore(row);
       if (s.db) {
         try {
           const sealed=await seal(s,s.scope+path,row);
-          if (session!==s || s.paused) return false;
-          await transaction(s.db,'readwrite',store=>store.put({...sealed,scope:s.scope,path,time:row.time}));
+          if (!await owns(s,generation)) return false;
+          await transaction(s,'readwrite',store=>store.put({...sealed,scope:s.scope,path,time:row.time}));
         }
-        catch { s.db?.close(); s.db = null; }
+        catch { if (currentSession(s,generation)) closeDb(s); }
       }
-      return session === s;
+      return currentSession(s,generation);
     } catch { return false; }
     finally { clearTimeout(timer); }
   }
   async function update(s) {
+    const generation=s.generation;
     const seen = new Set();
     let errors = 0;
     async function worker() {
-      while (session === s && !s.paused && !manual && errors < 3 && !document.hidden) {
+      while (currentSession(s,generation) && !s.paused && !manual && errors < 3 && !document.hidden) {
         const path = ['/knowledge-base','/faq',...index.keys()].find(url=>
           apiPath.test(url) && !seen.has(url) && Date.now()-(apiDates.get(url)||0)>=ttl);
         if (!path) break;
         seen.add(path);
         if (!await fetchSection(s,path)) errors++;
-        if (session !== s || s.paused) return;
+        if (!currentSession(s,generation) || s.paused) return;
         info('Aktualizacja indeksu · '+apiDates.size+' stron');
         show();
       }
     }
     await Promise.all([worker(),worker()]);
-    if (session !== s || s.paused) return;
+    if (!currentSession(s,generation) || s.paused) return;
     s.next = Date.now() + (errors ? 300000 : 60000);
     drawBoard();
     info((s.db?'Indeks lokalny':'Indeks w pamięci')+' · '+apiDates.size+' stron'+
       (errors?' · nie udało się odczytać: '+errors:''));
   }
   async function sync() {
-    if (revoked || !site || checking || (document.hidden && !desktopActive()) || !bar.isConnected) return;
-    checking = true;
+    if (revoked || !site) return;
+    if (!consented()) { deactivate('Wyłączono BetterMeritoGO w tej przeglądarce.'); return; }
+    if (checking || (document.hidden && !desktopActive()) || !bar.isConnected) return;
     try {
-      const key = await identity();
-      if (revoked || !bar.isConnected) return;
+      checking = true;
+      let key;
+      try { key=await identity(); }
+      finally { checking=false; }
+      if (!consented() || !bar.isConnected) return;
       if (!key) {
         if (session) resetIndex();
         info('Brak kontekstu API · dostępny odczyt ręczny');
@@ -2598,18 +2799,19 @@
       }
       if (session?.key !== key) await connect(key);
       const s = session;
-      if (s?.ready && !s.paused) {checkMoodle(s);void checkPlan();void privateSync(s,false,document.hidden);}
-      if (document.hidden) return;
-      if (s?.ready && !s.paused && !autoJob && !manual && Date.now()>=s.next) {
-        autoJob = update(s).finally(()=>{ autoJob = null; });
-        void autoJob.catch(()=>info("Błąd aktualizacji indeksu"));
+      if (!currentSession(s) || s.key!==key || !s.ready || s.paused) return;
+      checkMoodle(s);
+      void checkPlan();
+      void privateSync(s,false,document.hidden);
+      if (!document.hidden && !s.autoJob && !manual && Date.now()>=s.next) {
+        s.autoJob=update(s).finally(()=>{s.autoJob=null;});
+        void s.autoJob.catch(()=>{if (currentSession(s)) info('Błąd aktualizacji indeksu');});
       }
     } catch { info('Indeks niedostępny · dostępny odczyt ręczny'); }
-    finally { checking = false; }
   }
   clear.onclick = async () => {
     const s = session;
-    if (!s) return;
+    if (!currentSession(s) || !s.ready) return;
     s.paused = true;
     s.controller?.abort();
     s.generation = Symbol();
@@ -2620,12 +2822,9 @@
     s.dates?.clear();
     stop();
     try {
-      if (s.db) await transaction(s.db,'readwrite',store=>store.delete(IDBKeyRange.bound([s.scope,''],[s.scope,'\uffff'])));
-      if (s !== session) return;
-      const db = s.db;
-      s.db = null;
-      resetIndex();
-      s.db = db;
+      if (s.db) await transaction(s,'readwrite',store=>store.delete(IDBKeyRange.bound([s.scope,''],[s.scope,'\uffff'])));
+      if (!currentSession(s)) return;
+      resetIndex(true);
       session = s;
       if (s.scope) {loadLog(s);planKey='bettermeritogo.plan.'+s.scope; snapshot=storedPlan(); s.planNext=0; pinKey='bettermeritogo.pins.'+s.scope;readPins();revision++;}
       refresh();
@@ -2633,8 +2832,10 @@
     } catch { info('Nie udało się usunąć indeksu'); }
   };
   function deactivate(message) {
-    revoked=true;
-    resetIndex();
+    if (!revoked) {
+      revoked=true;
+      resetIndex();
+    }
     bar.remove();
     document.querySelectorAll('.vue-grid-layout.mg-university-hidden,.vue-grid-layout.mg-grid')
       .forEach(grid=>grid.classList.remove('mg-university-hidden','mg-grid'));
@@ -2645,6 +2846,7 @@
     setTimeout(()=>status.remove(),10000);
   }
   clearAll.onclick = async () => {
+    if (!consented()) return;
     if (!confirmClearAll) {
       confirmClearAll = true;
       clearAll.textContent = 'Potwierdź usunięcie wszystkich danych';
@@ -2654,10 +2856,15 @@
     }
     resetClearAll();
     revoked=true;
-    clearAll.disabled = true;
-    stopMoodle();
-    const wipeId=crypto.randomUUID();
+    resetIndex();
+    const progress=make('p','Usuwanie danych dodatku…');
+    progress.setAttribute('role','status');
+    bar.replaceChildren(progress);
+    // Signal other tabs before waiting for the bridge or any database work.
+    let failed=false;
+    try { localStorage.removeItem(consentKey); } catch { failed=true; }
     const wiped=new Promise(resolve=>{
+      const wipeId=crypto.randomUUID();
       const finish=ok=>{
         clearTimeout(timer);
         window.removeEventListener('bmg-moodle-result',receive);
@@ -2667,41 +2874,30 @@
       const timer=setTimeout(()=>finish(false),2500);
       window.addEventListener('bmg-moodle-result',receive);
       window.dispatchEvent(new CustomEvent('bmg-moodle',{detail:{op:'wipe',id:wipeId}}));
-    });
-    const s = session;
-    if (s) {
-      s.paused = true;
-      s.controller?.abort();
-      s.generation = Symbol();
-      s.bulkStatus = '';
-      s.pendingReads.clear();
-      clearMailSelection(s);
-      s.selectionStatus = '';
-      s.dates?.clear();
-    }
-    stop();
-    privateData.clear();
-    let failed = !await wiped;
-    try {
-      for (const k of Object.keys(localStorage)) {
-        if (k === keyName || k.startsWith('bettermeritogo.')) localStorage.removeItem(k);
-      }
-    } catch { failed = true; }
-    try {
-      if (s?.db) {
-        await transaction(s.db,'readwrite',store=>store.clear());
-        s.db.close();
-        s.db = null;
-      }
-      if (typeof indexedDB !== 'undefined') {
-        await new Promise(resolve => {
-          const req = indexedDB.deleteDatabase('meritogo-search-v1');
-          req.onsuccess = () => resolve();
-          req.onerror = req.onblocked = () => { failed=true; resolve(); };
+    }).catch(()=>false);
+    const ours=k=>k===keyName || k.startsWith('bettermeritogo.');
+    async function erase() {
+      try {
+        for (const k of Object.keys(localStorage)) if (ours(k)) {
+          try { localStorage.removeItem(k); } catch { failed=true; }
+        }
+      } catch { failed=true; }
+      // Deletion waits for connections and erases both stores. "blocked"
+      // is a progress event, not the result of the request.
+      try {
+        await new Promise((resolve,reject)=>{
+          const req=indexedDB.deleteDatabase('meritogo-search-v1');
+          req.onblocked=()=>{progress.textContent='Usuwanie danych w toku. Zamknij pozostałe karty MeritoGO.';};
+          req.onsuccess=()=>resolve();
+          req.onerror=()=>reject(req.error);
         });
-      }
-    } catch { failed = true; }
-    finally { clearAll.disabled = false; }
+      } catch { failed=true; }
+      if (!await wiped) failed=true;
+      try { if (Object.keys(localStorage).some(ours)) failed=true; }
+      catch { failed=true; }
+    }
+    try { await storageLock(erase); }
+    catch { failed=true; await erase(); }
     deactivate(failed ?
       'Część danych mogła pozostać w pamięci przeglądarki. Wyczyść dane witryny meritogo.pl i sprawdź powiązanie Moodle.' :
       'Usunięto wszystkie lokalne dane dodatku.');
@@ -2760,16 +2956,16 @@
     });
   }
   scan.onclick = async event => {
-    if (revoked) return;
-    if (running) { stop(); return; }
+    if (!consented()) return;
+    if (manual) { stop(); return; }
     running = manual = true;
-    if (session) {
+    if (session?.ready) {
       session.paused = false;
       void checkPlan(event.shiftKey);
       void privateSync(session,event.shiftKey);
     }
     scan.textContent = 'Zatrzymaj';
-    if (autoJob) await autoJob;
+    if (session?.autoJob) await session.autoJob;
     if (event.shiftKey) loaded.clear();
     const seen = new Set([location.pathname+location.search]);
     const fresh = new Set([...loaded].filter(([url,time])=>Date.now()-time < (apiDates.has(url)?ttl:600000)).map(([url])=>url));
@@ -2871,7 +3067,10 @@
     setInterval(()=>{updateNext();if (!document.hidden && !board.contains(document.activeElement)) drawBoard();},30000);
     document.addEventListener('visibilitychange',sync);
     window.addEventListener('pageshow',sync);
-    window.addEventListener('pagehide',e=>{stop();if (!e.persisted) {session?.controller?.abort();session?.db?.close();}});
+    window.addEventListener('pagehide',e=>{
+      stop();
+      if (!e.persisted) { revoked=true; resetIndex(); }
+    });
   }
   applyPrefs();
 })();

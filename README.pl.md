@@ -19,11 +19,17 @@ Przy pierwszym uruchomieniu przeczytaj informację o danych w MeritoGO i wybierz
 | Powiadomienia | Śledź nowe wiadomości, oceny i zmiany w planie. Opcjonalne powiadomienia systemowe wymagają otwartej karty portalu i aktywnej sesji. |
 | Ulubione | Oznaczaj wyniki gwiazdką i dodawaj własne linki HTTPS, aby mieć je pod ręką na pulpicie. |
 
+## Ponawianie zmian w poczcie
+
+Po przerwaniu operacji grupowej pulpit ponownie sprawdza oba foldery. Przed kolejną próbą sprawdź liczniki. Przy zaznaczeniu następne kliknięcie obejmie tylko zaznaczone wiadomości, które nadal wymagają zmiany. Jeśli którejś brakuje, wyczyść zaznaczenie i wybierz wiadomości ponownie. Niepełne lub sprzeczne dane folderów blokują operacje grupowe.
+
 ## Moodle
 
 Zaloguj się do [Moodle](https://moodle2.e-wsb.pl/my/) i raz wybierz **Włącz synchronizację Moodle** na pulpicie MeritoGO lub w menu **Narzędzia**. Przy otwarciu strony i co 30 minut w widocznej karcie dodatek pobiera widoczne kursy oraz terminy oddania zadań i zamknięcia quizów na najbliższe 30 dni. Szukaj przez **Alt + K** lub wybierz **Kursy i terminy**. Gdy sesja wygaśnie, zaloguj się ponownie i wróć do MeritoGO.
 
 Przeglądarka zapamiętuje jedno powiązanie kont. Wyniki pozostają w pamięci karty i są dostępne dla skryptów strony meritogo.pl. Opcja **Wyłącz synchronizację** usuwa powiązanie i wyniki.
+
+Jeśli zmiana powiązania się nie uda, poprzednie pozostaje aktywne. Do utworzenia powiązania userscript wymaga obsługi Web Locks. Jeśli menedżer nie obsługuje powiadomień o zmianach danych GM, po rozłączeniu odśwież pozostałe karty.
 
 ## Instalacja
 
@@ -37,6 +43,8 @@ Przy aktualizacji podmień pliki w tym samym katalogu, przeładuj rozszerzenie i
 ## Dane i prywatność
 
 Dodatek korzysta z Twojej sesji w portalu bez zewnętrznego serwera, analityki i reklam. Część danych, w tym ulubione i historia planu, może pozostać w przeglądarce po wylogowaniu. Skrypty witryny meritogo.pl mają do nich dostęp. Wszystkie lokalne dane dodatku możesz usunąć w **Ustawienia → Dane i prywatność → Usuń wszystkie dane dodatku**, a na współdzielonym komputerze dodatkowo wyczyść dane witryny. [Opis prywatności](PRIVACY.md) wyjaśnia, co zapisuje dodatek i jak to usunąć.
+
+Usunięcie wszystkich danych wycofuje zgodę we wszystkich kartach. Pozostaw kartę otwartą do wyświetlenia wyniku. Jeśli usuwanie jest zablokowane, zamknij pozostałe karty MeritoGO.
 
 ## Współpraca
 

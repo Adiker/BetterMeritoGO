@@ -880,6 +880,7 @@ function tab(userId,extra={},storage={}) {
   assert.deepEqual(checkedIndexes(),[]);
   t.w.close();
   console.log('OK: Ctrl-click toggles, Ctrl+Shift inversion, Shift-click selection and deselection, reverse order, show more, hidden anchor and selected IDs');
+  await require('./mail.cjs')(tab);
 
   // The same preview can switch in both directions after a failed write.
   writes.length=0;

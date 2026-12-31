@@ -53,7 +53,7 @@ function validateExtensionAndCollectFiles() {
 
   assert.deepEqual(manifest.permissions,['storage']);
   assert.deepEqual(manifest.host_permissions,['https://moodle2.e-wsb.pl/*']);
-  assert.deepEqual(manifest.background,{service_worker:'moodle.js'});
+  assert.deepEqual(manifest.background,{service_worker:'moodle-worker.js'});
   const expectedFiles = new Set(['manifest.json']);
   const storeDir = path.join(ROOT, 'docs/chrome-web-store');
   const listing = fs.readFileSync(path.join(storeDir, 'listing.md'), 'utf8');
@@ -166,8 +166,24 @@ function buildZip(manifest, files) {
   fs.mkdirSync(DIST_DIR, { recursive: true });
   const zipPath = defaultZipPath(manifest.version);
   fs.rmSync(zipPath, { force: true });
-  // Deterministic file order, strip OS-specific extra attributes (-X), manifest.json at archive root.
-  execFileSync('zip', ['-q', '-X', zipPath, ...files], { cwd: EXT_DIR, stdio: 'inherit' });
+  // Info-ZIP -X still includes DOS timestamps and file permissions. Normalize
+  // copies so fresh checkouts and CI produce the same ZIP without touching sources.
+  const staging = fs.mkdtempSync(path.join(DIST_DIR, 'package-'));
+  try {
+    const epoch = new Date('2000-01-01T00:00:00Z');
+    for (const file of files) {
+      const target = path.join(staging, file);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.copyFileSync(path.join(EXT_DIR, file), target);
+      fs.chmodSync(target, 0o644);
+      fs.utimesSync(target, epoch, epoch);
+    }
+    execFileSync('zip', ['-q', '-X', zipPath, ...files], {
+      cwd: staging, stdio: 'inherit', env: { ...process.env, TZ: 'UTC', ZIPOPT: '' }
+    });
+  } finally {
+    fs.rmSync(staging, { recursive: true, force: true });
+  }
   return zipPath;
 }
 
@@ -197,11 +213,11 @@ const { manifest, files } = validateExtensionAndCollectFiles();
 if (command === 'build') {
   const zipPath = buildZip(manifest, files);
   const summary = validateZip(zipPath, files);
-  console.log(`OK: Built and validated ${path.relative(ROOT, zipPath)} (${summary.entries} files, ${summary.sizeBytes} bytes, sha256:${summary.sha256.slice(0, 12)})`);
+  console.log(`OK: Built and validated ${path.relative(ROOT, zipPath)} (${summary.entries} files, ${summary.sizeBytes} bytes, sha256:${summary.sha256})`);
 } else if (command === 'validate') {
   const zipPath = process.argv[3] ? path.resolve(process.argv[3]) : defaultZipPath(manifest.version);
   const summary = validateZip(zipPath, files);
-  console.log(`OK: Validated ${path.relative(ROOT, zipPath)} (${summary.entries} files, ${summary.sizeBytes} bytes, sha256:${summary.sha256.slice(0, 12)})`);
+  console.log(`OK: Validated ${path.relative(ROOT, zipPath)} (${summary.entries} files, ${summary.sizeBytes} bytes, sha256:${summary.sha256})`);
 } else {
   console.error(`Usage: node scripts/package-cws.cjs <build|validate> [zipPath]`);
   process.exit(1);

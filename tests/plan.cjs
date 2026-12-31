@@ -88,7 +88,17 @@ async function integration() {
     for(let i=0;i<100 && !get('#mg-plan > small')?.textContent.startsWith('Odczyt');i++)await delay(10);
     assert.match(get('#mg-plan > small').textContent,/Odczyt/);
     get('#mg-plan-button').click();
-    return {get,v,save:()=>JSON.parse(JSON.stringify(v.localStorage))};
+    const save=()=>JSON.parse(JSON.stringify(v.localStorage));
+    // Rendering the schedule precedes encryption and the ownership check.
+    async function savedPlan(before) {
+      const changed=()=>Object.keys(v.localStorage).find(k=>k.startsWith('bettermeritogo.plan.') && v.localStorage[k]!==before[k]);
+      for(let i=0;i<100 && !changed();i++) await delay(10);
+      const key=changed();
+      assert(key && JSON.parse(v.localStorage[key]).bytes,'expected an encrypted schedule commit');
+      return save();
+    }
+    await savedPlan(saved);
+    return {get,v,save,savedPlan};
   }
   let t=await load();
   const baseline=t.save();
@@ -99,12 +109,12 @@ async function integration() {
   t=await load(baseline);
   assert.match(t.get('#mg-bell').textContent,/1/);
   assert.match(t.get('#mg-plan-button').textContent,/1/);
+  const beforeSeen=t.save();
   t.get('#mg-plan header button').click();
   assert.match(t.get('#mg-agenda').textContent,/A101 → B202/);
   assert.equal(t.get('#mg-plan-button').textContent,'Plan zajęć');
   assert.equal(t.get('#mg-bell').textContent,'Powiadomienia');
-  await delay(30);
-  const stored=t.save();
+  const stored=await t.savedPlan(beforeSeen);
   offline=true;
   t.get('#mg-plan header button:nth-of-type(2)').click();
   await delay(20);

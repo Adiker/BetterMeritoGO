@@ -2,6 +2,20 @@
 
 All notable changes to BetterMeritoGO are documented in this file.
 
+## [2.2.2] — Release candidate / Kandydat do wydania
+
+- Read the Moodle courses page directly to avoid a dashboard redirect. Keep automatic redirects disabled. A new worker filename prevents Chrome from reusing the previous worker during an unpacked upgrade.
+- Recheck account ownership on folder errors, block inconsistent batches and reconcile interrupted mail changes before a manual retry.
+- Stop stale Moodle pairing requests and preserve the previous pairing on failure.
+- Withdraw consent across tabs, isolate account caches and wait for deletion to finish before reporting success.
+
+### Polski
+
+- Dodatek pobiera stronę kursów Moodle bezpośrednio. Automatyczne przekierowania pozostają zablokowane. Zmiana nazwy pliku workera zapobiega użyciu poprzedniej wersji przy aktualizacji rozpakowanego rozszerzenia.
+- Po błędzie folderu dodatek ponownie sprawdza konto. Blokuje operacje grupowe przy niespójnych danych i sprawdza stan poczty przed ponowieniem przerwanej zmiany.
+- Spóźnione odpowiedzi Moodle nie przywracają anulowanego powiązania. Nieudana zmiana zachowuje poprzednie powiązanie.
+- Wycofanie zgody obejmuje wszystkie karty. Dodatek oddziela dane kont i potwierdza usunięcie dopiero po zakończeniu operacji.
+
 ## [2.2.1] — 2026-12-27
 
 - Ask for consent before reading portal data and stop the dashboard when local data is deleted.

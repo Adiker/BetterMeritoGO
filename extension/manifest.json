@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "BetterMeritoGO",
-  "version": "2.2.1",
+  "version": "2.2.2",
   "default_locale": "pl",
   "description": "__MSG_extensionDescription__",
   "homepage_url": "https://github.com/Adiker/BetterMeritoGO",
@@ -46,6 +46,6 @@
     "https://moodle2.e-wsb.pl/*"
   ],
   "background": {
-    "service_worker": "moodle.js"
+    "service_worker": "moodle-worker.js"
   }
 }

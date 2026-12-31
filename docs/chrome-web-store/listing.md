@@ -52,9 +52,9 @@ Najważniejsze funkcje:
 Prywatność i bezpieczeństwo:
 
 • Rozszerzenie nie zawiera telemetrii, analityki ani reklam i nie łączy się z żadnym zewnętrznym serwerem autora.
-• Wszystkie operacje odbywają się lokalnie w przeglądarce z użyciem sesji MeritoGO i opcjonalnie Moodle.
+• Dodatek przetwarza dane w przeglądarce. Wysyła zapytania do MeritoGO i opcjonalnie Moodle. Wybrane zmiany stanu przeczytania zapisuje w MeritoGO.
 • Dane konta są rozdzielane według identyfikatora użytkownika, kontekstu studiów i języka portalu.
-• W Ustawieniach możesz w każdej chwili wyłączyć śledzenie planu lub powiadomień albo jednym dwuetapowym kliknięciem usunąć wszystkie lokalnie zapisane dane dodatku bez wylogowywania z MeritoGO.
+• W Ustawieniach możesz w każdej chwili wyłączyć śledzenie planu lub powiadomień albo po dwukrotnym potwierdzeniu usunąć wszystkie lokalnie zapisane dane dodatku bez wylogowywania z MeritoGO.
 
 Kod źródłowy (licencja GPL-3.0-only) i polityka prywatności są publicznie dostępne w repozytorium GitHub projektu.
 ```
@@ -82,7 +82,7 @@ Key features:
 Privacy and security:
 
 • No telemetry, analytics, advertising, or external developer server.
-• All processing runs locally in the browser using your existing MeritoGO and optional Moodle sessions.
+• The extension processes data in your browser, requests information from MeritoGO and optionally Moodle, and sends read status changes you choose to MeritoGO.
 • Stored references are scoped by account ID, study context, and portal language.
 • Settings include dedicated controls to disable schedule/notification tracking or delete all local extension data in one two-step action without signing out of MeritoGO.
 

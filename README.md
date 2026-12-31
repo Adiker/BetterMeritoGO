@@ -4,7 +4,7 @@
 
 BetterMeritoGO is an unofficial browser extension for [MeritoGO](https://meritogo.pl/). Search your inbox and university resources, check your next class and see what changed since your last visit. The interface is in Polish.
 
-**A Chrome Web Store release is planned.** For now, install the extension from this repository.
+**Version 2.2.2** opens the Moodle courses page directly, checks mail before a retry and withdraws consent across tabs. For a manual upgrade from 2.2.1, replace the contents of the same extension folder, reload the extension and refresh every portal tab. Existing consent, preferences, encrypted favorites and the Moodle pairing are retained. Do not uninstall first.
 
 On first use, review the data notice on MeritoGO and select **Zgadzam się i włączam** to start. **Nie teraz** leaves the extension inactive. Clearing all add-on data withdraws consent.
 
@@ -19,11 +19,17 @@ On first use, review the data notice on MeritoGO and select **Zgadzam się i wł
 | Notifications | Review new messages, grade updates and timetable changes in one place. Optional desktop alerts work while a signed-in portal tab stays open. |
 | Favorites | Star results or add your own HTTPS links for quick access from the dashboard. |
 
+## Retrying a mail update
+
+If a batch is interrupted, the dashboard checks both folders again. Review the counts before retrying. For a selection, the next click sends only selected messages still needing the change. If a selected message has disappeared, clear the selection and select again. Incomplete or conflicting folder data blocks batch actions.
+
 ## Moodle
 
-Sign in to [Moodle](https://moodle2.e-wsb.pl/my/) and select **Włącz synchronizację Moodle** once on the MeritoGO dashboard or under **Narzędzia**. The extension loads visible courses and the next 30 days of assignment deadlines and quiz closures on page load and every 30 minutes while the tab is visible. Search with **Alt + K** or select **Kursy i terminy**. If your session expires, sign in again and return to MeritoGO.
+Sign in to [Moodle](https://moodle2.e-wsb.pl/my/courses.php) and select **Włącz synchronizację Moodle** once on the MeritoGO dashboard or under **Narzędzia**. The extension loads visible courses and the next 30 days of assignment deadlines and quiz closures on page load and every 30 minutes while the tab is visible. Search with **Alt + K** or select **Kursy i terminy**. If your session expires, sign in again and return to MeritoGO.
 
 The browser remembers one account pairing. Results stay in tab memory and are visible to scripts on meritogo.pl. **Wyłącz synchronizację** removes the pairing and results.
+
+A failed replacement leaves the current pairing intact. The userscript requires Web Locks to create a pairing. Without support for GM value change notifications, reload other tabs after disconnecting.
 
 ## Installation
 
@@ -37,6 +43,8 @@ To update, replace the files in the same folder, reload the extension and refres
 ## Data and privacy
 
 BetterMeritoGO uses your existing portal session with no developer-operated backend, analytics or ads. Some data, including favorites and timetable history, can remain in the browser after sign-out and is accessible to scripts on meritogo.pl. You can delete all local extension data at any time via **Ustawienia → Dane i prywatność → Usuń wszystkie dane dodatku** (clearing meritogo.pl site data alone leaves the Moodle pairing intact). See [Privacy](PRIVACY.md) for storage details and controls.
+
+Deleting all data withdraws consent across tabs. Keep the deleting tab open until you see the result. If deletion is blocked, close the other MeritoGO tabs.
 
 ## Contributing
 

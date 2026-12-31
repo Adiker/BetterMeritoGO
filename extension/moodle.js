@@ -26,7 +26,8 @@
   }
   const login=Symbol();
   async function account(job) {
-    const html=await request('/my/',job);
+    // The signed-in /my/ route redirects. Keep redirects disabled, including SSO.
+    const html=await request('/my/courses.php',job);
     // Read only the JSON configuration. Never execute dashboard HTML or forward it to MeritoGO.
     const raw=html.match(/\bM\.cfg\s*=\s*(\{[^\n]*?\})\s*;/)?.[1];
     if (!raw) throw login;

@@ -25,7 +25,7 @@ If a batch is interrupted, the dashboard checks both folders again. Review the c
 
 ## Moodle
 
-Sign in to [Moodle](https://moodle2.e-wsb.pl/my/) and select **Włącz synchronizację Moodle** once on the MeritoGO dashboard or under **Narzędzia**. The extension loads visible courses and the next 30 days of assignment deadlines and quiz closures on page load and every 30 minutes while the tab is visible. Search with **Alt + K** or select **Kursy i terminy**. If your session expires, sign in again and return to MeritoGO.
+Sign in to [Moodle](https://moodle2.e-wsb.pl/my/courses.php) and select **Włącz synchronizację Moodle** once on the MeritoGO dashboard or under **Narzędzia**. The extension loads visible courses and the next 30 days of assignment deadlines and quiz closures on page load and every 30 minutes while the tab is visible. Search with **Alt + K** or select **Kursy i terminy**. If your session expires, sign in again and return to MeritoGO.
 
 The browser remembers one account pairing. Results stay in tab memory and are visible to scripts on meritogo.pl. **Wyłącz synchronizację** removes the pairing and results.
 

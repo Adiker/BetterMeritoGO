@@ -22,7 +22,7 @@ async function fetch(url,opts) {
   assert.equal(opts.redirect,'error');
   assert.equal(opts.credentials,'include');
   const response=text=>({ok:true,text:async()=>text});
-  if (url===moodle+'/my/') {
+  if (url===moodle+'/my/courses.php') {
     if (expired) return response('<form>Sign in</form>');
     return response('M.cfg = '+JSON.stringify({userId:user,sesskey:'testKey',wwwroot:moodle})+';');
   }
@@ -91,9 +91,12 @@ function fixture(gm,browser=navigator) {
     }
   };
   async function respond(url,body) {
-    if (url===moodle+'/my/') {
+    if (url===moodle+'/my/') throw Error('302 to /my/courses.php');
+    if (url===moodle+'/my/courses.php') {
       requests.push('account');
       await wait('account');
+      if (options.sso) throw Error('302 to https://sso.invalid/private');
+      if (options.html) return options.html;
       if (options.offline) throw Error('offline');
       return 'M.cfg = '+JSON.stringify({userId:options.user,sesskey:options.token,wwwroot:moodle})+';';
     }
@@ -110,7 +113,10 @@ function fixture(gm,browser=navigator) {
     GM_setValue:(key,value)=>local.set({[key]:value}),
     GM_deleteValue:key=>local.remove(key),
     GM_xmlhttpRequest(req) {
-      respond(req.url,req.data).then(responseText=>req.onload({status:200,responseText}),req.onerror);
+      assert.equal(req.redirect,'error');
+      respond(req.url,req.data).then(responseText=>req.onload({
+        status:200,responseText,finalUrl:options.finalUrl||req.url
+      }),req.onerror);
       return {abort:req.onabort};
     }
   };
@@ -135,6 +141,25 @@ function off(result) {
   assert.equal(result.state,'off');
   assert.equal(result.rows,undefined);
   assert(!result.enabled);
+}
+async function accountPage(gm) {
+  const {options,first,requests,values}=fixture(gm);
+  options.html='<script>M.cfg = '+JSON.stringify({wwwroot:moodle,sesskey:'testKey',userId:42,
+    theme:'boost',courseId:1})+';</script>';
+  assert.equal((await first('enable',scope)).state,'ok');
+  assert.deepEqual(requests,['account',courseMethod,courseMethod,eventMethod,'account']);
+  const pair=values.moodlePair;
+  for (const change of [{sso:true},{sso:false,html:'<form>Login</form>'},
+    {html:options.html.replace(moodle,'https://other.invalid')},
+    ...(gm?[{html:null,finalUrl:moodle+'/my/'},{finalUrl:'https://sso.invalid/private'}]:[])]) {
+    Object.assign(options,change);
+    requests.length=0;
+    const result=await first('sync',scope);
+    assert.equal(result.state,options.sso||options.finalUrl?'error':'login');
+    assert.deepEqual(requests,['account']);
+    assert.equal(values.moodlePair,pair);
+    assert.doesNotMatch(JSON.stringify(result),/rows|testKey|private|invalid/);
+  }
 }
 async function races(gm) {
   for (const op of ['disable','wipe','enable']) {
@@ -329,6 +354,7 @@ async function page() {
 (async()=>{
   const watchdog=setTimeout(()=>assert.fail('Timed out waiting for a Moodle operation'),15000);
   for (const gm of [false,true]) {
+    await accountPage(gm);
     await races(gm);
     await failures(gm);
     await invalidPages(gm);

@@ -2294,7 +2294,7 @@
   const moodleClear=action('Wyłącz synchronizację Moodle',disableMoodle);
   function loginLink() {
     const link=make('a','Otwórz Moodle');
-    link.href=moodleOrigin+'/my/';
+    link.href=moodleOrigin+'/my/courses.php';
     link.target='_blank';
     link.rel='noopener noreferrer';
     return link;
@@ -2401,7 +2401,7 @@
       moodleStatus.textContent='Sprawdź logowanie do Moodle i wróć do tej karty.';
     } else if (state==='changed') {
       moodleStatus.textContent='Zmieniono konto Moodle. Przywróć poprzednie konto lub wyłącz synchronizację i połącz ponownie.';
-    } else moodleStatus.textContent='Nie udało się odświeżyć Moodle. Sprawdź połączenie i dostęp dodatku do Moodle.';
+    } else moodleStatus.textContent='Nie udało się odświeżyć Moodle. Sprawdź logowanie do Moodle, połączenie i dostęp dodatku do witryny.';
     paintMoodle();
   }
   function checkMoodle(s) {

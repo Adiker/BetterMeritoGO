@@ -25,7 +25,7 @@ Po przerwaniu operacji grupowej pulpit ponownie sprawdza oba foldery. Przed kole
 
 ## Moodle
 
-Zaloguj się do [Moodle](https://moodle2.e-wsb.pl/my/) i raz wybierz **Włącz synchronizację Moodle** na pulpicie MeritoGO lub w menu **Narzędzia**. Przy otwarciu strony i co 30 minut w widocznej karcie dodatek pobiera widoczne kursy oraz terminy oddania zadań i zamknięcia quizów na najbliższe 30 dni. Szukaj przez **Alt + K** lub wybierz **Kursy i terminy**. Gdy sesja wygaśnie, zaloguj się ponownie i wróć do MeritoGO.
+Zaloguj się do [Moodle](https://moodle2.e-wsb.pl/my/courses.php) i raz wybierz **Włącz synchronizację Moodle** na pulpicie MeritoGO lub w menu **Narzędzia**. Przy otwarciu strony i co 30 minut w widocznej karcie dodatek pobiera widoczne kursy oraz terminy oddania zadań i zamknięcia quizów na najbliższe 30 dni. Szukaj przez **Alt + K** lub wybierz **Kursy i terminy**. Gdy sesja wygaśnie, zaloguj się ponownie i wróć do MeritoGO.
 
 Przeglądarka zapamiętuje jedno powiązanie kont. Wyniki pozostają w pamięci karty i są dostępne dla skryptów strony meritogo.pl. Opcja **Wyłącz synchronizację** usuwa powiązanie i wyniki.
 

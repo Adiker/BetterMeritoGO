@@ -16,7 +16,7 @@ The Manifest V3 extension runs directly from `extension/` (which contains `manif
 
 ## Moodle synchronization
 
-The isolated `bridge.js` content script accepts a small set of commands from the dashboard. Enabling requires a trusted click. The MV3 worker `moodle.js` verifies the sending extension, origin and top frame. It fetches the fixed Moodle dashboard with the existing browser session, parses the JSON configuration without executing the HTML and calls two read methods through Moodle AJAX. The page cannot choose the host, method or arguments. Visible courses use `nextoffset`. Action events use `aftereventid` in pages of 20 because the university site rejected a page size of 100. No activity pages are fetched.
+The isolated `bridge.js` content script accepts a small set of commands from the dashboard. Enabling requires a trusted click. The MV3 worker `moodle.js` verifies the sending extension, origin and top frame. It uses the existing browser session to fetch `/my/courses.php` directly and rejects redirects. It parses the JSON configuration without executing the HTML and calls two read methods through Moodle AJAX. The page cannot choose the host, method or arguments. Visible courses use `nextoffset`. Action events use `aftereventid` in pages of 20 because the university site rejected a page size of 100. No activity pages are fetched.
 
 One pairing binds the portal scope to a hash of the scope and Moodle user ID. Replacing it supersedes the previous context. The worker checks session continuity and the binding again after collection. The dashboard rechecks portal ownership before displaying results. The userscript runs the same reader with GM requests and separate GM storage. Each distribution requires its own opt-in.
 

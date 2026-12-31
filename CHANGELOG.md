@@ -4,12 +4,14 @@ All notable changes to BetterMeritoGO are documented in this file.
 
 ## Unreleased / Niewydane
 
+- Read the Moodle courses page directly to avoid a dashboard redirect. Keep automatic redirects disabled.
 - Recheck account ownership on folder errors, block inconsistent batches and reconcile interrupted mail changes before a manual retry.
 - Stop stale Moodle pairing requests and preserve the previous pairing on failure.
 - Withdraw consent across tabs, isolate account caches and wait for deletion to finish before reporting success.
 
 ### Polski
 
+- Dodatek pobiera stronę kursów Moodle bezpośrednio. Automatyczne przekierowania pozostają zablokowane.
 - Po błędzie folderu dodatek ponownie sprawdza konto. Blokuje operacje grupowe przy niespójnych danych i sprawdza stan poczty przed ponowieniem przerwanej zmiany.
 - Spóźnione odpowiedzi Moodle nie przywracają anulowanego powiązania. Nieudana zmiana zachowuje poprzednie powiązanie.
 - Wycofanie zgody obejmuje wszystkie karty. Dodatek oddziela dane kont i potwierdza usunięcie dopiero po zakończeniu operacji.

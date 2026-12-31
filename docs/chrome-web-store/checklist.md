@@ -1,18 +1,19 @@
-# Chrome Web Store submission
+# BetterMeritoGO 2.2.2 submission checklist
 
-## Release preparation
+## Verify the candidate
 
-- [ ] Run `npm ci`, `npm test`, `npm run build`, `npm run package` and `npm run validate:package` on Node.js 26. Check the generated diff and upload only the versioned extension ZIP from `dist/`.
-- [ ] Verify first use, decline, reload, search, timetable, Moodle opt-in and withdrawal on desktop and narrow screens in a clean Chrome profile. Check upgrade from 2.2.0 and both dashboard layouts.
-- [ ] Publish the matching [privacy notice](../../PRIVACY.md) and review instructions. Verify the public policy URL anonymously, including the Limited Use statement and retention details.
-- [ ] Check the release commit and CI artifact match the candidate. Keep the existing GitHub v2.2.0 release intact.
+- [ ] On Node.js 26 run `npm ci`, `npm test`, `npm run build`, `git diff --exit-code -- meritogo.user.js`, `npm run package` and `npm run validate:package`. Compare the ZIP digest with the approved CI build. Upload only `dist/bettermeritogo-2.2.2-chrome-web-store.zip` (11 runtime files, manifest at root). Extract the inner ZIP from the Actions artifact first.
+- [ ] Check that version 2.2.2 is higher than the version in the publisher dashboard. Verify the two site patterns and storage permission against 2.2.1. The new entry point is `moodle-worker.js`. No additional site access is needed.
+- [ ] Use a disposable profile for the [review steps](reviewer-guide.md). For the upgrade, load the v2.2.1 release ZIP unpacked, save a favorite and pair Moodle using test data. Close portal tabs, replace the contents of the same directory with 2.2.2 and reload the extension. Verify the ID, retained consent, preferences, favorite and automatic Moodle refresh. Repeat with a browser restart. Check both layouts, narrow screens, two tabs and deletion after restart.
+- [ ] After merge, open the [public policy](https://github.com/Adiker/BetterMeritoGO/blob/main/PRIVACY.md) signed out. Verify it matches this version, including local processing, Moodle data shared with MeritoGO, retention, deletion and Limited Use. Keep prior GitHub releases intact.
 
-## Developer Dashboard
+## Publisher dashboard
 
-- [ ] Verify developer registration, email, two-step verification, publisher identity and any required trader and regional declarations. Check item ownership and version before upload.
-- [ ] Use [listing](listing.md) for Polish and English descriptions, homepage and support. Check the store preview. Use [the icon](assets/store-icon-128.png), screenshots 1–4 and [Moodle](assets/screenshot-5-moodle.png). The [small promotional tile](assets/promo-small-440x280.png) is available separately.
-- [ ] Review [privacy practices](privacy-practices.md) against the actual form. Enter the public privacy URL, justify site access and storage, and confirm the certifications as publisher.
-- [ ] Add [test instructions](reviewer-guide.md). If reviewer access is required, arrange an authorized test account privately. Never provide a student's credentials. A synthetic demonstration video can supplement the instructions.
-- [ ] Confirm visibility, pricing and distribution countries, resolve dashboard warnings, then submit for review when authorized.
+- [ ] In the [Developer Dashboard](https://chrome.google.com/webstore/devconsole), verify account ownership, contact email, two-step verification, registration, trader status and applicable regional declarations. Check for an existing item or draft before creating anything.
+- [ ] For an existing item select **Package → Upload New Package**. For a first submission with no item, choose **Add new item**. Check the uploaded version, package warnings and permission changes.
+- [ ] Complete **Store listing** with [Polish and English copy](listing.md), support URL, [icon](assets/store-icon-128.png), screenshots 1–4 and [Moodle](assets/screenshot-5-moodle.png). Check the preview and [small promotional tile](assets/promo-small-440x280.png).
+- [ ] In **Privacy practices**, review [data categories and justifications](privacy-practices.md), enter the public policy URL and have the publisher verify each certification. Local processing still requires disclosure.
+- [ ] Provide [Test instructions](reviewer-guide.md). Arrange authorized test access privately if required. Never submit a student's credentials. Verify visibility, countries and pricing under **Distribution**.
+- [ ] Only with publication authorization, choose **Submit for review**. For a separate launch decision disable automatic publishing in the confirmation dialog. Monitor review status and the staged submission deadline. Publish manually within 30 days of approval or resubmit if the draft expires.
 
-See [publishing](https://developer.chrome.com/docs/webstore/publish), [listing](https://developer.chrome.com/docs/webstore/cws-dashboard-listing) and [review access](https://developer.chrome.com/docs/webstore/cws-dashboard-test-instructions).
+Google documentation covers [updates](https://developer.chrome.com/docs/webstore/update), [first publication](https://developer.chrome.com/docs/webstore/publish), [privacy fields](https://developer.chrome.com/docs/webstore/cws-dashboard-privacy), [local data](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq) and [review access](https://developer.chrome.com/docs/webstore/cws-dashboard-test-instructions).

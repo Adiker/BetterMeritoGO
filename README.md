@@ -4,7 +4,7 @@
 
 BetterMeritoGO is an unofficial browser extension for [MeritoGO](https://meritogo.pl/). Search your inbox and university resources, check your next class and see what changed since your last visit. The interface is in Polish.
 
-**A Chrome Web Store release is planned.** For now, install the extension from this repository.
+**Version 2.2.2** opens the Moodle courses page directly, checks mail before a retry and withdraws consent across tabs. For a manual upgrade from 2.2.1, replace the contents of the same extension folder, reload the extension and refresh every portal tab. Existing consent, preferences, encrypted favorites and the Moodle pairing are retained. Do not uninstall first.
 
 On first use, review the data notice on MeritoGO and select **Zgadzam się i włączam** to start. **Nie teraz** leaves the extension inactive. Clearing all add-on data withdraws consent.
 

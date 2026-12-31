@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         BetterMeritoGO
-// @version      2.2.1
+// @version      2.2.2
 // @match        https://meritogo.pl/*
 // @connect      moodle2.e-wsb.pl
 // @grant        GM_xmlhttpRequest

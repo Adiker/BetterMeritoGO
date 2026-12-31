@@ -43,7 +43,7 @@ async function fetch(url,opts) {
   return result({events:[{...event,instance:9,eventtype:'open',name:'Otwarcie'},
     {...event,instance:10,modulename:'assign',eventtype:'due',name:'Esej',timesort:args.timesortfrom+500}]});
 }
-const worker=()=>vm.runInNewContext(script('moodle'),{chrome,crypto,fetch,AbortController,TextEncoder,setTimeout,clearTimeout});
+const worker=()=>vm.runInNewContext(script('moodle-worker'),{chrome,crypto,fetch,AbortController,TextEncoder,setTimeout,clearTimeout});
 const sender={id:'test',frameId:0,origin:portal};
 const send=(op,scope)=>new Promise(resolve=>listener({op,scope},sender,resolve));
 const scope=require('node:crypto').createHash('sha256').update(JSON.stringify([1,5,null,''])).digest('hex');
@@ -125,12 +125,12 @@ function fixture(gm,browser=navigator) {
     const context={crypto,TextEncoder,AbortController,setTimeout,clearTimeout,navigator:browser};
     if (gm) {
       Object.assign(context,gmApi,{connectMoodle:fn=>handler=fn});
-      vm.runInNewContext(script('moodle'),context);
+      vm.runInNewContext(script('moodle-worker'),context);
       return (op,scope)=>handler({op,scope});
     }
     context.chrome={runtime:{id:sender.id,onMessage:{addListener:fn=>handler=fn}},storage:{local}};
     context.fetch=async(url,{body})=>({ok:true,text:()=>respond(url,body)});
-    vm.runInNewContext(script('moodle'),context);
+    vm.runInNewContext(script('moodle-worker'),context);
     return (op,scope)=>new Promise(resolve=>handler({op,scope},sender,resolve));
   }
   // MV3 tabs use the same service worker, GM tabs have separate script globals.

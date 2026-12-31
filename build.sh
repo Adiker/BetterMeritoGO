@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 cat <<'HEADER'
 // ==UserScript==
 // @name         BetterMeritoGO
-// @version      2.2.1
+// @version      2.2.2
 // @match        https://meritogo.pl/*
 // @connect      moodle2.e-wsb.pl
 // @grant        GM_xmlhttpRequest
@@ -27,7 +27,7 @@ echo '`;
 document.head.append(style);
 })();'
 cat extension/bridge.js
-cat extension/moodle.js
+cat extension/moodle-worker.js
 cat extension/dashboard.js
 } > meritogo.user.js
 node --check meritogo.user.js

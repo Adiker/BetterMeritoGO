@@ -4,7 +4,7 @@
 
 BetterMeritoGO to nieoficjalny dodatek do przeglądarki dla użytkowników [MeritoGO](https://meritogo.pl/). Pozwala przeszukać pocztę i materiały uczelni, sprawdzić najbliższe zajęcia i zobaczyć, co zmieniło się od ostatniej wizyty. Interfejs jest po polsku.
 
-**Planujemy publikację w Chrome Web Store.** Na razie dodatek można zainstalować z tego repozytorium.
+**Wersja 2.2.2** otwiera stronę kursów Moodle bezpośrednio, sprawdza stan poczty przed ponowieniem operacji i wycofuje zgodę we wszystkich kartach. Przy ręcznej aktualizacji z 2.2.1 zastąp zawartość tego samego folderu, przeładuj rozszerzenie i odśwież wszystkie karty portalu. Zachowasz zgodę, ustawienia, zaszyfrowane ulubione i powiązanie Moodle. Nie odinstalowuj wcześniej dodatku.
 
 Przy pierwszym uruchomieniu przeczytaj informację o danych w MeritoGO i wybierz **Zgadzam się i włączam**. Po wybraniu **Nie teraz** dodatek pozostaje nieaktywny. Usunięcie wszystkich danych dodatku wycofuje zgodę.
 
